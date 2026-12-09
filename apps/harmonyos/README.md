@@ -1,8 +1,7 @@
 # OpenVoice for HarmonyOS PC
 
-V0 is a native ArkTS / ArkUI desktop shell based on the Empty Ability
-Stage template. It has one entry module and one UIAbility, targeting
-**PC/2in1 only**. The placeholder icon comes from the official template.
+Native ArkTS / ArkUI desktop shell based on the Empty Ability Stage template,
+with one entry module targeting **PC/2in1 only**.
 
 Dictate, Translate, Agent, Settings, Models and History are UI placeholders.
 Clicks update the notice/count and emit HiLog events. Unavailable features
@@ -10,7 +9,25 @@ say "not implemented"; recording stays off and the Host stays disconnected.
 There is no microphone permission, audio capture, inference, Host traffic
 or persistent history.
 
-## Toolchain
+## Tray and lifecycle
+
+`BootstrapAbility` is the launcher entry. It registers one native
+`statusBarManager` item, starts the singleton `EntryAbility` in the same
+process with `ATTACH_TO_STATUS_BAR_ITEM` / `STARTUP_SHOW`, then finishes.
+Subsequent launches restore the existing configuration window.
+
+The title-bar X calls `hideAbility()`, keeping the tray process alive.
+Tray left-click and right-click Settings call `showAbility()`. HarmonyOS
+provides the system Exit menu item, which exits the app and removes the tray.
+No background service or additional permission is required.
+
+App and tray PNGs derive from
+[`docs/assets/openvoice-mark.svg`](../../docs/assets/openvoice-mark.svg).
+The tray uses static 24-by-24 black/white PNGs loaded as `PixelMap`, matching
+the recommended 24vp-by-24vp status-bar size. The system selects the variant
+for light or dark backgrounds.
+
+## Toolchain and device requirements
 
 Use DevEco Studio **26.0.1.450 Release** and its bundled tools exclusively:
 
@@ -26,24 +43,8 @@ Use DevEco Studio **26.0.1.450 Release** and its bundled tools exclusively:
 | Real HarmonyOS PC | 6.1.0.135 SP58, device-reported API 24, `2in1` |
 
 The compatible version is an SDK identifier, not the PC's displayed OS
-version. The minimum API matches the real device; it no longer targets
-API 22. No device OS upgrade or simulator is required.
-
-## Verified regression
-
-On 2026-12-10, **V0-D / 0.0.4 / versionCode 4** passed CLI build and
-debug signing with the toolchain above. The signed HAP was 85,642 bytes;
-the bundled `verify-app` returned exit code 0 and `verify-app success`.
-Package inspection confirmed the new version/build label, compile SDK
-26.0.1.130, only `2in1`, and no requested permissions.
-
-The new HDC replaced installed V0-C using `install -r`, without uninstalling.
-The device reported version 0.0.4 / code 4 and launched V0-D. HiLog captured
-all four startup events and clicks from all six buttons with increasing
-counts. The device user confirmed the window, notices/count, and
-minimize/restore behaved as before; a layout dump also confirmed V0-D and
-the six buttons. This completes the toolchain regression, without adding
-V0.5 features.
+version. A real PC with developer mode, USB debugging and HDC authorization is
+required for deployment.
 
 ## Local profile and automatic signing
 
@@ -68,12 +69,9 @@ credential-free `build-profile.template.json5` belongs in commits. Never
 copy another application's profile or expose signing data. Issuing new
 signing credentials entirely via CLI has not been tested.
 
-This regression moved the saved `default` scheme into `.sign/sign-config.json5`
-and removed inline signing configuration from the local build profile.
-The existing valid certificate/key/profile were retained; no new signing
-identity was required. CLI signing with this single configuration passed.
-DevEco Studio 26.0.1.450 initializes this checkbox as unchecked when saved
-signing material exists; the persisted scheme remains usable by CLI builds.
+The IDE checkbox may reopen unchecked even when saved signing material is
+usable. Check the saved scheme and CLI signature verification before
+regenerating it.
 
 ## Build and verify the signature
 
@@ -116,12 +114,14 @@ Set `$targetId` to your authorized PC from the target list:
 $hdc = Join-Path $env:DEVECO_HOME 'sdk\default\openharmony\toolchains\hdc.exe'
 & $hdc list targets
 & $hdc -t $targetId install -r $signedHap
-& $hdc -t $targetId shell "aa start -b dev.openvoice.pc -a EntryAbility"
+& $hdc -t $targetId shell "aa start -b dev.openvoice.pc -a BootstrapAbility"
 & $hdc -t $targetId shell "hilog -x -T OpenVoiceV0"
 & $hdc -t $targetId shell "bm dump -n dev.openvoice.pc"
 ```
 
 Require `install bundle successfully` and `start ability successfully`.
+Always launch `BootstrapAbility` so the tray is registered before the
+configuration window is attached.
 Check the installed version, visible build label, all six buttons, notices
 and counter, then minimize/restore the window. Startup logs contain the
 build label with `onCreate`, `onWindowStageCreate`, `onForeground` and
@@ -130,7 +130,7 @@ PC window does not necessarily trigger UIAbility `onBackground`.
 
 For an explicit stop/restart, use
 `& $hdc -t $targetId shell "aa force-stop dev.openvoice.pc"`, followed by
-the same start command. For continuous log capture,
+the same BootstrapAbility start command. For continuous log capture,
 `& $hdc -t $targetId shell "hilog -T OpenVoiceV0"` streams until stopped.
 Capture promptly because old events can leave the device buffer. Use the
 build label and PID to distinguish runs; device and host clocks can differ.
@@ -147,7 +147,19 @@ A changed signing identity can prevent replacement.
 Keep signing materials, local profiles, credentials and build outputs
 ignored. Do not stage them or put local absolute paths into source files.
 
-References: [toolchain versions](https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/deveco-studio-new-features-2601),
+## Acceptance checklist
+
+1. Confirm the installed version, configuration window and tray icon. Hover
+   shows OpenVoice. Click the six buttons to check placeholder notices/count.
+2. Close with X: the window and its Dock item disappear while the tray remains.
+3. Restore with tray left-click and Settings. Repeat, including another launcher
+   invocation, and confirm only one window and tray item exist.
+4. Switch to another app, wait a few minutes, then restore from the tray.
+5. Use the single system Exit item with the window visible and hidden. Confirm
+   no window, tray item or app process remains, then relaunch successfully.
+
+References: [status-bar integration](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/statusbar-extension-guide/),
+[toolchain versions](https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/deveco-studio-new-features-2601),
 [automatic signing](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/ide-signing-auto/),
 [command-line build](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-command-line-building-app),
 [HDC](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/hdc/).
