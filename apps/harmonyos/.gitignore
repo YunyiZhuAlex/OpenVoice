@@ -1,0 +1,17 @@
+.hvigor/
+/build-profile.json5
+oh_modules/
+local.properties
+.sign/
+*.hap
+*.app
+*.p12
+*.p7b
+*.cer
+*.jks
+*.keystore
+*.key
+*.pem
+*.pfx
+*.csr
+
