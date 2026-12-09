@@ -7,7 +7,8 @@ Dictate, Translate, Agent, Settings, Models and History are UI placeholders.
 Clicks update the notice/count and emit HiLog events. Unavailable features
 say "not implemented"; recording stays off and the Host stays disconnected.
 There is no microphone permission, audio capture, inference, Host traffic
-or persistent history.
+or persistent history. Alt+Space toggles a separate, non-interactive preview
+window; it does not record audio or represent recording state.
 
 ## Tray and lifecycle
 
@@ -19,7 +20,19 @@ Subsequent launches restore the existing configuration window.
 The title-bar X calls `hideAbility()`, keeping the tray process alive.
 Tray left-click and right-click Settings call `showAbility()`. HarmonyOS
 provides the system Exit menu item, which exits the app and removes the tray.
-No background service or additional permission is required.
+`EntryAbility` starts the singleton `OverlayAbility` hidden and attached to the
+same tray process. Its decoration-free floating main window is centered above
+the Dock in the default display's available area,
+topmost, non-focusable and non-touchable. Alt+Space toggles that Ability with
+`showAbility()` / `hideAbility()`. The application requests only the normal
+`ohos.permission.WINDOW_TOPMOST`; no background service or restricted
+permission is used. The hotkey is registered only if the system hotkey list
+does not already contain left Alt+Space; repeated key events are disabled.
+Registration errors (including another application's hotkey reservation) are
+logged without silently choosing a different shortcut. Preview visibility is
+read from the native window rather than inferred from the last key press.
+The preview uses a fixed size on the default display; following the active
+display and reacting to display layout changes are not implemented.
 
 App and tray PNGs derive from
 [`docs/assets/openvoice-mark.svg`](../../docs/assets/openvoice-mark.svg).
@@ -154,9 +167,17 @@ ignored. Do not stage them or put local absolute paths into source files.
 2. Close with X: the window and its Dock item disappear while the tray remains.
 3. Restore with tray left-click and Settings. Repeat, including another launcher
    invocation, and confirm only one window and tray item exist.
-4. Switch to another app, wait a few minutes, then restore from the tray.
-5. Use the single system Exit item with the window visible and hidden. Confirm
-   no window, tray item or app process remains, then relaunch successfully.
+4. Hide the configuration window, switch to another app and type text. Press
+   left Alt+Space to show and hide the Preview repeatedly. Confirm the target
+   app retains keyboard focus, ordinary and Chinese IME input continue, and
+   mouse clicks pass through the preview. Check the hotkey registration and
+   toggle logs.
+5. Confirm the preview stays above other app windows and does not create an
+   extra Dock entry or visible-window flash. Restore configuration from the
+   tray while the preview is visible, then hide it again.
+6. Use the single system Exit item with the configuration window and preview
+   visible, then hidden. Confirm no window, tray item or app process remains,
+   then relaunch successfully.
 
 References: [status-bar integration](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/statusbar-extension-guide/),
 [toolchain versions](https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/deveco-studio-new-features-2601),
