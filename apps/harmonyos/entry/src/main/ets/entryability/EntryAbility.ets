@@ -1,11 +1,32 @@
-import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, contextConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { statusBarManager } from '@kit.DeskTopExtensionKit';
+import { inputConsumer, KeyCode } from '@kit.InputKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
+import { toggleOverlayWindow, waitForOverlayWindow } from '../OverlayState';
 import { trayState } from '../TrayState';
 
+const OVERLAY_WANT: Want = {
+  bundleName: 'dev.openvoice.pc',
+  moduleName: 'entry',
+  abilityName: 'OverlayAbility'
+};
+
+const GLOBAL_HOTKEY: inputConsumer.HotkeyOptions = {
+  preKeys: [KeyCode.KEYCODE_ALT_LEFT],
+  finalKey: KeyCode.KEYCODE_SPACE,
+  isRepeat: false
+};
+
 export default class EntryAbility extends UIAbility {
+  private hotkeyRegistered: boolean = false;
+  private destroyed: boolean = false;
+  private readonly hotkeyCallback = (): void => {
+    this.togglePreview();
+  };
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onCreate', BUILD_LABEL);
     statusBarManager.on('statusBarIconClick', () => {
@@ -19,6 +40,7 @@ export default class EntryAbility extends UIAbility {
         this.showConfiguration('Settings menu');
       }
     });
+    this.prepareOverlay();
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
@@ -28,6 +50,17 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onDestroy', BUILD_LABEL);
+    this.destroyed = true;
+    if (this.hotkeyRegistered) {
+      try {
+        inputConsumer.off('hotkeyChange', GLOBAL_HOTKEY, this.hotkeyCallback);
+        this.hotkeyRegistered = false;
+        hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s Alt+Space hotkey unregistered', BUILD_LABEL);
+      } catch (error) {
+        hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s hotkey unregister failed: %{public}s',
+          BUILD_LABEL, JSON.stringify(error));
+      }
+    }
     statusBarManager.off('statusBarIconClick');
     statusBarManager.off('rightMenuClick');
     trayState.registered = false;
@@ -83,6 +116,58 @@ export default class EntryAbility extends UIAbility {
         BUILD_LABEL, JSON.stringify(error));
     }
     return true;
+  }
+
+  private async prepareOverlay(): Promise<void> {
+    try {
+      await Promise.all([
+        waitForOverlayWindow(),
+        this.context.startAbility(OVERLAY_WANT, {
+          processMode: contextConstant.ProcessMode.ATTACH_TO_STATUS_BAR_ITEM,
+          startupVisibility: contextConstant.StartupVisibility.STARTUP_HIDE
+        })
+      ]);
+      if (this.destroyed) {
+        return;
+      }
+
+      const systemHotkeys = await inputConsumer.getAllSystemHotkeys();
+      if (this.destroyed) {
+        return;
+      }
+      const occupied = systemHotkeys.some((hotkey) =>
+        hotkey.finalKey === GLOBAL_HOTKEY.finalKey &&
+        hotkey.preKeys.length === GLOBAL_HOTKEY.preKeys.length &&
+        hotkey.preKeys.every((key, index) => key === GLOBAL_HOTKEY.preKeys[index])
+      );
+      if (occupied) {
+        hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s Alt+Space is reserved by a system hotkey', BUILD_LABEL);
+        return;
+      }
+
+      inputConsumer.on('hotkeyChange', GLOBAL_HOTKEY, this.hotkeyCallback);
+      this.hotkeyRegistered = true;
+      hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s Alt+Space hotkey registered', BUILD_LABEL);
+    } catch (error) {
+      const details = error as BusinessError;
+      hilog.error(LOG_DOMAIN, LOG_TAG,
+        '%{public}s Overlay/hotkey setup failed code=%{public}d message=%{public}s',
+        BUILD_LABEL, details.code ?? -1, details.message ?? String(error));
+    }
+  }
+
+  private async togglePreview(): Promise<void> {
+    try {
+      const visible = await toggleOverlayWindow();
+      if (visible === undefined) {
+        return;
+      }
+      hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s overlay %{public}s',
+        BUILD_LABEL, visible ? 'shown' : 'hidden');
+    } catch (error) {
+      hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s overlay toggle failed: %{public}s',
+        BUILD_LABEL, JSON.stringify(error));
+    }
   }
 
 }
