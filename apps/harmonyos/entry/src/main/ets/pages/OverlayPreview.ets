@@ -1,15 +1,28 @@
 @Entry
 @Component
 struct OverlayPreview {
+  @StorageLink('audioCaptureState') audioCaptureState: string = 'idle';
+  @StorageLink('audioCaptureError') audioCaptureError: string = '';
+  @StorageLink('audioCaptureBytes') audioCaptureBytes: number = 0;
+  @StorageLink('audioCaptureLevel') audioCaptureLevel: number = 0;
+
   build() {
     Row() {
       Column({ space: 7 }) {
-        Text('OpenVoice Preview')
+        Text('OpenVoice · Dictate')
           .fontSize(18)
           .fontWeight(FontWeight.Medium)
           .fontColor('#FFFFFF')
-        Text('No audio is captured.')
+        Text(this.audioCaptureState === 'recording' ? 'Recording' :
+          this.audioCaptureState === 'starting' ? 'Starting microphone' :
+          this.audioCaptureState === 'stopping' ? 'Stopping microphone' :
+          this.audioCaptureState === 'error' ? 'Microphone unavailable' : 'Microphone off')
           .fontSize(13)
+          .fontColor('#D7DCEC')
+        Text(this.audioCaptureState === 'recording' ?
+          this.audioCaptureBytes.toString() + ' bytes · input level ' + this.audioCaptureLevel.toFixed(1) + '%' :
+          this.audioCaptureState === 'error' ? this.audioCaptureError : 'Alt + Space to start')
+          .fontSize(12)
           .fontColor('#D7DCEC')
       }
       .alignItems(HorizontalAlign.Start)

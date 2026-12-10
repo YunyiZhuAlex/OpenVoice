@@ -30,23 +30,32 @@ export function failOverlaySetup(reason: Error): void {
   resolveReady = undefined;
 }
 
-export async function toggleOverlayWindow(): Promise<boolean | undefined> {
+export async function showOverlayWindow(): Promise<void> {
+  await setOverlayVisible(true);
+}
+
+export async function hideOverlayWindow(): Promise<void> {
+  await setOverlayVisible(false);
+}
+
+async function setOverlayVisible(visible: boolean): Promise<void> {
   if (!overlayWindow || !overlayContext) {
     throw new Error('Overlay ability is not ready');
   }
   if (transitioning) {
-    return undefined;
+    return;
   }
 
   transitioning = true;
   try {
-    const wasVisible = overlayWindow.isWindowShowing();
-    if (wasVisible) {
-      await overlayContext.hideAbility();
-    } else {
-      await overlayContext.showAbility();
+    if (overlayWindow.isWindowShowing() === visible) {
+      return;
     }
-    return !wasVisible;
+    if (visible) {
+      await overlayContext.showAbility();
+    } else {
+      await overlayContext.hideAbility();
+    }
   } catch (error) {
     throw new Error(`Overlay visibility change failed: ${JSON.stringify(error)}`);
   } finally {

@@ -1,5 +1,6 @@
 {
   "string": [
-    { "name": "module_desc", "value": "OpenVoice HarmonyOS PC V0" }
+    { "name": "module_desc", "value": "OpenVoice HarmonyOS PC" },
+    { "name": "microphone_permission_reason", "value": "OpenVoice captures microphone audio only when you start Dictate with Alt + Space." }
   ]
 }

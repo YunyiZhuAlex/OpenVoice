@@ -32,7 +32,8 @@
         "startWindowIcon": "$media:app_icon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
-        "launchType": "singleton"
+        "launchType": "singleton",
+        "backgroundModes": ["audioRecording"]
       },
       {
         "name": "OverlayAbility",
@@ -47,6 +48,14 @@
         "supportWindowMode": ["floating"]
       }
     ],
-    "requestPermissions": [{ "name": "ohos.permission.WINDOW_TOPMOST" }]
+    "requestPermissions": [
+      { "name": "ohos.permission.WINDOW_TOPMOST" },
+      {
+        "name": "ohos.permission.MICROPHONE",
+        "reason": "$string:microphone_permission_reason",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      { "name": "ohos.permission.KEEP_BACKGROUND_RUNNING" }
+    ]
   }
 }

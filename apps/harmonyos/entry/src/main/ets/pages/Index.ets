@@ -1,21 +1,39 @@
+import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
+import { audioCapture } from '../AudioCapture';
 
 @Entry
 @Component
 struct Index {
   @State selectedMode: string = 'Dictate';
-  @State notice: string = 'Choose a mode to inspect this UI. Voice features are not implemented in V0.';
+  @State notice: string = 'Allow microphone access here, then press Alt + Space to start or stop capture.';
   @State clickCount: number = 0;
+  @StorageLink('microphonePermissionStatus') microphonePermissionStatus: string = 'not-requested';
+  @StorageLink('audioCaptureState') audioCaptureState: string = 'idle';
+  @StorageLink('audioCaptureError') audioCaptureError: string = '';
+  @StorageLink('audioCaptureBytes') audioCaptureBytes: number = 0;
+  @StorageLink('audioCaptureLevel') audioCaptureLevel: number = 0;
 
   private selectMode(mode: string): void {
     this.selectedMode = mode;
-    this.notice = mode + ' is not implemented in V0. The microphone remains off.';
+    this.notice = mode === 'Dictate' ?
+      'Press Alt + Space to start or stop microphone capture.' : mode + ' is not implemented.';
     this.recordClick(mode);
   }
 
+  private async enableMicrophone(): Promise<void> {
+    const hostContext = this.getUIContext().getHostContext();
+    if (!hostContext) {
+      throw new Error('The configuration ability context is unavailable.');
+    }
+    const granted = await audioCapture.requestPermission(hostContext as common.UIAbilityContext);
+    this.notice = granted ? 'Microphone enabled. Press Alt + Space to start or stop capture.' :
+      'Microphone permission is required for Dictate.';
+  }
+
   private openPlaceholder(section: string): void {
-    this.notice = section + ' is not implemented in V0. No data is loaded or saved.';
+    this.notice = section + ' is not implemented. No data is loaded or saved.';
     this.recordClick(section);
   }
 
@@ -82,13 +100,39 @@ struct Index {
           }
           .width('100%')
           Row({ space: 8 }) {
-            Text('●').fontSize(12).fontColor('#98A2B3')
-            Text('Idle · Microphone off · Recording not implemented')
+            Text(this.audioCaptureState === 'recording' ? '●' : '○')
+              .fontSize(12)
+              .fontColor(this.audioCaptureState === 'recording' ? '#D92D20' : '#98A2B3')
+            Text(this.audioCaptureState === 'recording' ? 'Recording' :
+              this.audioCaptureState === 'starting' ? 'Starting microphone' :
+              this.audioCaptureState === 'stopping' ? 'Stopping microphone' :
+              this.audioCaptureState === 'error' ? 'Microphone error' : 'Idle · Microphone off')
               .fontSize(13)
               .fontColor('#667085')
               .layoutWeight(1)
           }
           .width('100%')
+          Row({ space: 12 }) {
+            Button(this.microphonePermissionStatus === 'granted' ? 'Microphone enabled' :
+              this.microphonePermissionStatus === 'requesting' ? 'Requesting…' : 'Enable microphone')
+              .enabled(this.microphonePermissionStatus !== 'requesting')
+              .height(40)
+              .borderRadius(10)
+              .backgroundColor('#EDF0F7')
+              .fontColor('#344054')
+              .onClick(() => { void this.enableMicrophone(); })
+            Text(this.audioCaptureBytes.toString() + ' bytes · input level ' +
+              this.audioCaptureLevel.toFixed(1) + '%')
+              .fontSize(12)
+              .fontColor('#667085')
+          }
+          .width('100%')
+          if (this.audioCaptureError.length > 0) {
+            Text(this.audioCaptureError)
+              .fontSize(12)
+              .fontColor('#B42318')
+              .width('100%')
+          }
         }
         .alignItems(HorizontalAlign.Start)
         .padding(24)
@@ -106,7 +150,7 @@ struct Index {
             Text('Not implemented').fontSize(12).fontColor('#667085')
           }
           .width('100%')
-          Text('No transcript. V0 does not capture audio, recognize speech or contact a Host.')
+          Text('Audio is captured locally for verification only. It is not saved, transcribed or sent to a Host.')
             .fontSize(14)
             .fontColor('#667085')
             .width('100%')
