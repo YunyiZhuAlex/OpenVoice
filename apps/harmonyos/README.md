@@ -3,8 +3,9 @@
 Native ArkTS / ArkUI application for **PC/2in1 only**. The current client
 captures 16 kHz, mono, PCM16 little-endian audio through AudioCapturer.
 Audio is processed in memory for capture validation; it is not saved or
-sent to a Host. VAD, ASR, text insertion, Translate, Agent, Models and
-History are not implemented.
+sent to a Host. VAD, ASR, Translate, Agent, Models and History are not
+implemented. A minimal text insertion entry point uses the system clipboard
+and user-authorized NDK Ctrl+V injection; it does not depend on audio or Host.
 
 ## Usage and lifecycle
 
@@ -16,6 +17,24 @@ History are not implemented.
 3. Press **left Alt + Space** to show the recording overlay and start capture.
    Press again to stop capture, release resources and hide the overlay.
 4. Use the tray's system **Exit** item to exit the application.
+
+For the text insertion check, grant input injection from the configuration
+window, arm the Unicode sample, then focus a text field in another app and
+press **left Alt + Space**. While a sample is armed, the hotkey pastes it
+instead of toggling audio capture. Stop recording before arming a test. The
+operation replaces the current system clipboard contents and leaves the
+inserted text there. Clipboard backup and restore are not implemented;
+READ_PASTEBOARD requires additional platform
+authorization and is deferred. If input injection is not authorized when the
+operation starts, the clipboard is left unchanged. An unexpected injection
+service failure after authorization may occur after the clipboard was
+updated, and cannot be rolled back without read access.
+
+`insertTextToCurrentField(text)` accepts a non-empty Unicode string directly;
+it does not require arming the test. It checks current injection authorization,
+writes local-device plain text, and sends Ctrl+V to the focused app. Completion
+means the injection API accepted the key events, not that the target editor
+confirmed insertion. Callers must keep focus on the intended editor.
 
 BootstrapAbility registers the native statusBarManager tray item, starts the
 singleton EntryAbility attached to that tray process, then finishes.
@@ -130,3 +149,9 @@ as a fallback; a signing identity change can prevent replacement.
 - Repeat start/stop; check resources are released and the level returns to zero.
 - Exit during recording and while idle; confirm no window, tray, microphone
   indicator or application process remains, then relaunch.
+- For text insertion, test with both empty and non-empty clipboards, mixed
+  Chinese/English Unicode and multiline text in at least two apps. Confirm the
+  text is inserted at the current selection/caret, the clipboard retains the
+  inserted text, input injection denial before execution leaves the clipboard
+  unchanged, the current input method is unchanged, and audio capture still
+  works after disarming the test.

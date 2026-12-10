@@ -1,5 +1,6 @@
 .hvigor/
 /build-profile.json5
+/entry/.cxx/
 oh_modules/
 local.properties
 .sign/

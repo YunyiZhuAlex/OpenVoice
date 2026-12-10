@@ -7,6 +7,7 @@ import { window } from '@kit.ArkUI';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
 import { hideOverlayWindow, showOverlayWindow, waitForOverlayWindow } from '../OverlayState';
+import { executeTextInsertionTest, initializeTextInsertionTest, isTextInsertionTestActive } from '../TextInsertionTest';
 import { trayState } from '../TrayState';
 
 const OVERLAY_WANT: Want = {
@@ -26,11 +27,22 @@ export default class EntryAbility extends UIAbility {
   private destroyed: boolean = false;
   private audioTransitioning: boolean = false;
   private readonly hotkeyCallback = (): void => {
+    if (this.destroyed || this.audioTransitioning) {
+      return;
+    }
+    if (!audioCapture.isRecording && isTextInsertionTestActive()) {
+      void executeTextInsertionTest().catch((error: Error) => {
+        hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s text insertion test failed: %{public}s',
+          BUILD_LABEL, JSON.stringify(error));
+      });
+      return;
+    }
     void this.toggleRecording();
   };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onCreate', BUILD_LABEL);
+    initializeTextInsertionTest();
     audioCapture.initialize();
     void audioCapture.refreshPermission(this.context).catch((error: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s microphone permission check failed: %{public}s',

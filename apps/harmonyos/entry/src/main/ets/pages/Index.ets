@@ -2,6 +2,14 @@ import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
+import {
+  armTextInsertionTest,
+  cancelTextInsertionTest,
+  DEFAULT_INSERTION_TEXT,
+  getTextInjectionStatus,
+  hasTextInjectionAuthorization,
+  requestTextInjectionAuthorization
+} from '../TextInsertionTest';
 
 @Entry
 @Component
@@ -14,6 +22,7 @@ struct Index {
   @StorageLink('audioCaptureError') audioCaptureError: string = '';
   @StorageLink('audioCaptureBytes') audioCaptureBytes: number = 0;
   @StorageLink('audioCaptureLevel') audioCaptureLevel: number = 0;
+  @StorageLink('textInsertionTestStatus') textInsertionTestStatus: string = 'Text insertion test is not armed.';
 
   private selectMode(mode: string): void {
     this.selectedMode = mode;
@@ -30,6 +39,28 @@ struct Index {
     const granted = await audioCapture.requestPermission(hostContext as common.UIAbilityContext);
     this.notice = granted ? 'Microphone enabled. Press Alt + Space to start or stop capture.' :
       'Microphone permission is required for Dictate.';
+  }
+
+  private requestInputInjection(): void {
+    if (hasTextInjectionAuthorization()) {
+      this.textInsertionTestStatus = 'Input injection is authorized. You can arm the fixed-text test.';
+      return;
+    }
+    const result = requestTextInjectionAuthorization();
+    const status = getTextInjectionStatus();
+    this.textInsertionTestStatus = 'Injection request=' + result.toString() +
+      ', authorization status=' + status.toString() + '. Approve the system prompt and tap this button again to check.';
+  }
+
+  private armTextInsertion(): void {
+    try {
+      armTextInsertionTest(DEFAULT_INSERTION_TEXT);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : JSON.stringify(error);
+      this.textInsertionTestStatus = 'Unable to arm test: ' + message;
+      hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s text insertion test arm failed: %{public}s',
+        BUILD_LABEL, message);
+    }
   }
 
   private openPlaceholder(section: string): void {
@@ -133,6 +164,51 @@ struct Index {
               .fontColor('#B42318')
               .width('100%')
           }
+        }
+        .alignItems(HorizontalAlign.Start)
+        .padding(24)
+        .width('100%')
+        .backgroundColor('#FFFFFF')
+        .borderRadius(18)
+
+        Column({ space: 12 }) {
+          Text('Cross-app text insertion · V1-D PoC')
+            .fontSize(17)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#182039')
+          Text('Request user-authorized key injection, arm a Unicode text sample, then press Alt + Space in another app.')
+            .fontSize(13)
+            .fontColor('#667085')
+            .width('100%')
+          Text('When used for voice results, this path replaces the system clipboard. The inserted text remains there; backup and restore are not available.')
+            .fontSize(12)
+            .fontColor('#667085')
+            .width('100%')
+          Row({ space: 12 }) {
+            Button('Request injection access')
+              .height(40)
+              .borderRadius(10)
+              .backgroundColor('#EDF0F7')
+              .fontColor('#344054')
+              .onClick(() => { this.requestInputInjection(); })
+            Button('Arm fixed-text test')
+              .height(40)
+              .borderRadius(10)
+              .backgroundColor('#4758D6')
+              .fontColor('#FFFFFF')
+              .onClick(() => { void this.armTextInsertion(); })
+            Button('Cancel test')
+              .height(40)
+              .borderRadius(10)
+              .backgroundColor('#EDF0F7')
+              .fontColor('#344054')
+              .onClick(() => { void cancelTextInsertionTest(); })
+          }
+          .width('100%')
+          Text(this.textInsertionTestStatus)
+            .fontSize(12)
+            .fontColor('#667085')
+            .width('100%')
         }
         .alignItems(HorizontalAlign.Start)
         .padding(24)
