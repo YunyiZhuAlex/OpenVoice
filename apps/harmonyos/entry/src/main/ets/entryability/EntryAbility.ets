@@ -5,7 +5,8 @@ import { inputConsumer, KeyCode } from '@kit.InputKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
-import { toggleOverlayWindow, waitForOverlayWindow } from '../OverlayState';
+import { audioCapture } from '../AudioCapture';
+import { hideOverlayWindow, showOverlayWindow, waitForOverlayWindow } from '../OverlayState';
 import { trayState } from '../TrayState';
 
 const OVERLAY_WANT: Want = {
@@ -23,12 +24,18 @@ const GLOBAL_HOTKEY: inputConsumer.HotkeyOptions = {
 export default class EntryAbility extends UIAbility {
   private hotkeyRegistered: boolean = false;
   private destroyed: boolean = false;
+  private audioTransitioning: boolean = false;
   private readonly hotkeyCallback = (): void => {
-    this.togglePreview();
+    void this.toggleRecording();
   };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onCreate', BUILD_LABEL);
+    audioCapture.initialize();
+    void audioCapture.refreshPermission(this.context).catch((error: Error) => {
+      hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s microphone permission check failed: %{public}s',
+        BUILD_LABEL, JSON.stringify(error));
+    });
     statusBarManager.on('statusBarIconClick', () => {
       hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s tray icon clicked', BUILD_LABEL);
       this.showConfiguration('tray icon');
@@ -51,6 +58,10 @@ export default class EntryAbility extends UIAbility {
   onDestroy(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onDestroy', BUILD_LABEL);
     this.destroyed = true;
+    void audioCapture.shutdown().catch((error: Error) => {
+      hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s audio cleanup on destroy failed: %{public}s',
+        BUILD_LABEL, JSON.stringify(error));
+    });
     if (this.hotkeyRegistered) {
       try {
         inputConsumer.off('hotkeyChange', GLOBAL_HOTKEY, this.hotkeyCallback);
@@ -124,7 +135,11 @@ export default class EntryAbility extends UIAbility {
         waitForOverlayWindow(),
         this.context.startAbility(OVERLAY_WANT, {
           processMode: contextConstant.ProcessMode.ATTACH_TO_STATUS_BAR_ITEM,
-          startupVisibility: contextConstant.StartupVisibility.STARTUP_HIDE
+          startupVisibility: contextConstant.StartupVisibility.STARTUP_HIDE,
+          windowCreateParams: {
+            excludeFromDock: true,
+            excludeFromRecent: true
+          }
         })
       ]);
       if (this.destroyed) {
@@ -156,17 +171,41 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  private async togglePreview(): Promise<void> {
+  private async toggleRecording(): Promise<void> {
+    if (this.audioTransitioning || this.destroyed) {
+      return;
+    }
+    this.audioTransitioning = true;
     try {
-      const visible = await toggleOverlayWindow();
-      if (visible === undefined) {
+      if (audioCapture.isRecording) {
+        await audioCapture.stop();
+        await hideOverlayWindow();
+        hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s dictation capture stopped', BUILD_LABEL);
         return;
       }
-      hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s overlay %{public}s',
-        BUILD_LABEL, visible ? 'shown' : 'hidden');
+
+      const granted = await audioCapture.refreshPermission(this.context);
+      if (this.destroyed) {
+        return;
+      }
+      if (!granted) {
+        AppStorage.set('audioCaptureError',
+          'Enable the microphone from the configuration window before using Alt + Space.');
+        await this.showConfiguration('microphone permission required');
+        return;
+      }
+
+      await showOverlayWindow();
+      if (this.destroyed) {
+        return;
+      }
+      await audioCapture.start(this.context);
+      hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s dictation capture started', BUILD_LABEL);
     } catch (error) {
-      hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s overlay toggle failed: %{public}s',
+      hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s dictation toggle failed: %{public}s',
         BUILD_LABEL, JSON.stringify(error));
+    } finally {
+      this.audioTransitioning = false;
     }
   }
 
