@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
+import { HostRuntimePanel } from '../HostRuntimePanel';
 import {
   armTextInsertionTest,
   cancelTextInsertionTest,
@@ -240,6 +241,8 @@ struct Index {
         .width('100%')
         .backgroundColor('#FFFFFF')
         .borderRadius(18)
+
+        HostRuntimePanel()
 
         Flex({ wrap: FlexWrap.Wrap }) {
           Button('Settings').margin({ right: 10, bottom: 10 })

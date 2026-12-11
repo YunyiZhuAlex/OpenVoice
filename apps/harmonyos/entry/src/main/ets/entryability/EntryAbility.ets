@@ -6,6 +6,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
+import { hostRuntime } from '../HostRuntime';
 import { hideOverlayWindow, showOverlayWindow, waitForOverlayWindow } from '../OverlayState';
 import { executeTextInsertionTest, initializeTextInsertionTest, isTextInsertionTestActive } from '../TextInsertionTest';
 import { trayState } from '../TrayState';
@@ -70,6 +71,7 @@ export default class EntryAbility extends UIAbility {
   onDestroy(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onDestroy', BUILD_LABEL);
     this.destroyed = true;
+    hostRuntime.stop();
     void audioCapture.shutdown().catch((error: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s audio cleanup on destroy failed: %{public}s',
         BUILD_LABEL, JSON.stringify(error));

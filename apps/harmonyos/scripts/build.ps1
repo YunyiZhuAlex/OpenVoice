@@ -9,6 +9,13 @@ $projectDirectory = Split-Path -Parent $PSScriptRoot
 if (-not (Test-Path -LiteralPath (Join-Path $projectDirectory 'build-profile.json5'))) {
     throw 'Missing local build-profile.json5. Copy build-profile.template.json5 to build-profile.json5, then configure IDE signing if needed.'
 }
+foreach ($runtimeFile in @('entry/src/main/resources/rawfile/host-runtime.zip',
+    'entry/libs/arm64-v8a/openvoice-python', 'entry/libs/arm64-v8a/llama-server',
+    'entry/libs/arm64-v8a/libopenvoice_vad.so')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $projectDirectory $runtimeFile))) {
+        throw 'Missing local CPU runtime. Prepare dependencies and run scripts/build-runtime.ps1 before building the HAP. See README.'
+    }
+}
 $node = Join-Path $DevEcoHome 'tools\node\node.exe'
 $ohpm = Join-Path $DevEcoHome 'tools\ohpm\bin\ohpm.bat'
 $hvigor = Join-Path $DevEcoHome 'tools\hvigor\bin\hvigorw.js'
