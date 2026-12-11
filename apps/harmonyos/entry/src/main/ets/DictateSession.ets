@@ -149,6 +149,8 @@ class ListenSession {
   private phase: string = 'connecting';
   private doneReceived: boolean = false;
   private timer: number = -1;
+  private connectionTimer: number = -1;
+  private ready: Promise<void> = Promise.resolve();
   private readyResolve: (() => void) | undefined;
   private readyReject: ((error: Error) => void) | undefined;
   private audioQueue: Promise<void> = Promise.resolve();
@@ -173,10 +175,12 @@ class ListenSession {
     try {
       await showOverlayWindow();
       if (!this.active) { return; }
-      const ready = new Promise<void>((resolve, reject) => {
+      this.ready = new Promise<void>((resolve, reject) => {
         this.readyResolve = resolve;
         this.readyReject = reject;
       });
+      // Capture starts independently; every queued frame waits for the same ready gate.
+      void this.ready.catch((error: Error) => { void this.fail(error); });
       this.socket.on('open', () => {
         if (!this.active) { return; }
         this.log('open');
@@ -223,7 +227,7 @@ class ListenSession {
           void this.fail(new Error('Local Host disconnected before done.'));
         }
       });
-      this.timer = setTimeout(() => {
+      this.connectionTimer = setTimeout(() => {
         void this.fail(new Error('Local Host did not accept the session within 15 seconds.'));
       }, 15000);
       // Preserve the non-default port in Origin for the Host's same-origin check.
@@ -234,7 +238,6 @@ class ListenSession {
           if (!connected) { void this.fail(new Error('Unable to connect to local Host.')); }
           if (!this.active) { void this.socket.close().catch(() => {}); }
         }).catch((error: Error) => { void this.fail(error); });
-      await ready;
       if (!this.active) { return; }
       await audioCapture.start(this.context, (buffer: ArrayBuffer) => this.sendAudio(buffer),
         (message: string) => { void this.fail(new Error(message)); });
@@ -256,6 +259,7 @@ class ListenSession {
     try {
       await audioCapture.stop();
       await this.audioQueue;
+      await this.ready;
       if (!this.active) { return; }
       if (!(await this.socket.send('{"type":"stop"}'))) {
         throw new Error('Unable to send stop to local Host');
@@ -281,6 +285,7 @@ class ListenSession {
     this.queuedBytes += frame.byteLength;
     this.audioQueue = this.audioQueue.then(async () => {
       try {
+        await this.ready;
         if (!this.active) { return; }
         if (!(await this.socket.send(frame))) { throw new Error('Unable to send PCM to local Host'); }
         if (!this.active) { return; }
@@ -297,7 +302,7 @@ class ListenSession {
     switch (event.type) {
       case 'ready':
         if (!this.readyResolve) { throw new Error('Duplicate Host ready event'); }
-        this.clearTimer();
+        this.clearConnectionTimer();
         this.readyResolve();
         this.readyResolve = undefined;
         this.readyReject = undefined;
@@ -364,6 +369,10 @@ class ListenSession {
     if (this.timer >= 0) { clearTimeout(this.timer); this.timer = -1; }
   }
 
+  private clearConnectionTimer(): void {
+    if (this.connectionTimer >= 0) { clearTimeout(this.connectionTimer); this.connectionTimer = -1; }
+  }
+
   private async fail(error: Error): Promise<void> {
     await this.end('error', error.message ?? String(error));
   }
@@ -372,6 +381,7 @@ class ListenSession {
     if (!this.active) { return; }
     this.active = false; // Invalidate queued events and guarded clipboard operations first.
     this.clearTimer();
+    this.clearConnectionTimer();
     this.readyReject?.(new Error(message));
     this.readyReject = undefined;
     this.readyResolve = undefined;

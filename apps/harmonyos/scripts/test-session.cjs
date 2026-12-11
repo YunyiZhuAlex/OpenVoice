@@ -9,7 +9,7 @@ const source = path.resolve(__dirname, '../entry/src/main/ets');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 
-function harness({ connectFails = false, authorized = true } = {}) {
+function harness({ connectFails = false, authorized = true, autoReady = true } = {}) {
   const values = new Map([['audioCaptureState', 'idle']]);
   const timers = new Map();
   const sockets = [];
@@ -37,7 +37,7 @@ function harness({ connectFails = false, authorized = true } = {}) {
     }
     async send(data) {
       this.sent.push(data);
-      if (typeof data === 'string' && JSON.parse(data).type === 'start') {
+      if (autoReady && typeof data === 'string' && JSON.parse(data).type === 'start') {
         queueMicrotask(() => this.event({ type: 'ready', request_id: 'test-request' }));
       }
       if (typeof data !== 'string' && sendGate) await sendGate.promise;
@@ -168,6 +168,33 @@ function runtimeHarness() {
   assert.equal(stopped.runtime.isReady, false, 'late health response cannot revive a stopped Host');
   stopped.runtime.shutdown();
   console.log('PASS Host readiness, bounded recovery, manual stop and stale health response');
+
+  const early = harness({ autoReady: false });
+  await early.api.toggleDictation({});
+  assert.equal(early.values.get('dictationState'), 'recording', 'capture does not wait for Host ready');
+  early.audio(new Uint8Array([7, 0]).buffer);
+  const earlyStop = early.api.toggleDictation({});
+  await flush();
+  assert.equal(early.sockets[0].sent.length, 1, 'startup PCM and stop wait for ready');
+  early.sockets[0].event({ type: 'ready' });
+  await earlyStop;
+  assert.deepEqual(Array.from(new Uint8Array(early.sockets[0].sent[1])), [7, 0]);
+  assert.equal(JSON.parse(early.sockets[0].sent[2]).type, 'stop');
+  await early.api.cancelDictation();
+  const abandoned = harness({ autoReady: false });
+  await abandoned.api.toggleDictation({});
+  abandoned.audio(new Uint8Array([8, 0]).buffer);
+  await abandoned.api.cancelDictation(); await flush();
+  assert.equal(abandoned.sockets[0].sent.length, 1, 'cancelled startup frames are discarded');
+  assert.equal(abandoned.timers.size, 0);
+  const full = harness({ autoReady: false });
+  await full.api.toggleDictation({});
+  for (let i = 0; i < 3; ++i) { full.audio(new ArrayBuffer(64000)); }
+  await flush(); await flush();
+  assert.equal(full.values.get('dictationState'), 'error');
+  assert.equal(full.values.get('audioCaptureState'), 'idle');
+  assert.match(full.values.get('dictationError'), /five seconds/);
+  console.log('PASS early capture, ordered startup drain/stop, startup cancellation and bounded buffer');
 
   const h = harness();
   await h.api.toggleDictation({});

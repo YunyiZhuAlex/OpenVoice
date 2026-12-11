@@ -33,8 +33,10 @@ Future tray modes open an unavailable notice; they never start a session.
 3. Close the configuration window with X to hide it. Tray left-click or
    right-click **Settings** restores the same window.
 4. Focus an editable field in another app. Press **left Alt + Space** to connect
-   to the Host. Capture starts after session readiness; wait for **Recording**
-   before speaking. Partials are previewed; each non-empty final
+   to the Host. Capture starts alongside connection setup; up to five seconds
+   of PCM waits in the existing bounded send queue until session readiness.
+   A stalled queue fails explicitly rather than dropping speech. Wait for
+   **Recording** before speaking. Partials are previewed; each non-empty final
    is pasted once at the current caret. Keep the intended editor focused.
 5. Press again to stop capture and send the remaining audio before `stop`.
    The overlay shows processing until `done`; cold CPU cleanup can take tens
