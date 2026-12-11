@@ -73,8 +73,13 @@ sending the paste shortcut.
 BootstrapAbility registers the native statusBarManager tray item, starts the
 singleton EntryAbility attached to that tray process, then finishes.
 EntryAbility owns microphone capture and starts a hidden singleton
-OverlayAbility in the same process. The overlay is topmost, non-focusable,
-non-touchable and excluded from the Dock and task switcher. Hotkey repeat
+OverlayAbility in the same process. The overlay is topmost, non-focusable
+and excluded from the Dock and task switcher. Listening exposes a clickable
+Stop button; other states pass through mouse input. Partials are previewed,
+successful insertion is shown for two seconds and errors for four seconds.
+A sentence error does not terminate recording. New sessions and cancellation
+clear pending feedback. Clickable Stop must be checked for focus retention on
+the target device. Hotkey repeat
 events are disabled; conflicts are logged without choosing a different key.
 
 Capture uses MICROPHONE permission and an AUDIO_RECORDING continuous task

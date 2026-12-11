@@ -1,11 +1,48 @@
 import { common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { LOG_DOMAIN, LOG_TAG } from './BuildInfo';
 
 let overlayWindow: window.Window | undefined;
 let overlayContext: common.UIAbilityContext | undefined;
 let transitioning: boolean = false;
 let resolveReady: ((target: window.Window) => void) | undefined;
 let rejectReady: ((reason: Error) => void) | undefined;
+let feedbackTimer: number = -1;
+let feedbackGeneration: number = 0;
+
+export function clearOverlayFeedback(): void {
+  ++feedbackGeneration;
+  if (feedbackTimer >= 0) { clearTimeout(feedbackTimer); feedbackTimer = -1; }
+  AppStorage.setOrCreate('overlayFeedbackKind', '');
+  AppStorage.setOrCreate('overlayFeedbackText', '');
+}
+
+export function hasOverlayFeedback(): boolean { return feedbackTimer >= 0; }
+
+export async function refreshOverlayInteraction(): Promise<void> {
+  if (!overlayWindow) { return; }
+  await overlayWindow.setWindowTouchable(AppStorage.get<string>('dictationState') === 'recording' &&
+    (AppStorage.get<string>('overlayFeedbackKind') ?? '') === '');
+}
+
+export async function showOverlayFeedback(kind: string, text: string): Promise<void> {
+  clearOverlayFeedback();
+  AppStorage.set('overlayFeedbackKind', kind);
+  AppStorage.set('overlayFeedbackText', text);
+  const generation = feedbackGeneration;
+  feedbackTimer = setTimeout(() => {
+    clearOverlayFeedback();
+    const phase = AppStorage.get<string>('dictationState');
+    const operation = phase === 'recording' || phase === 'connecting' || phase === 'finishing' ?
+      refreshOverlayInteraction() : hideOverlayWindow();
+    void operation.catch((error: Error) => {
+      hilog.error(LOG_DOMAIN, LOG_TAG, 'Overlay feedback cleanup failed: %{public}s', String(error));
+    });
+  }, kind === 'result' ? 2000 : 4000);
+  await refreshOverlayInteraction();
+  if (generation === feedbackGeneration) { await setOverlayVisible(true); }
+}
 
 const ready = new Promise<window.Window>((resolve, reject) => {
   resolveReady = resolve;
@@ -31,6 +68,7 @@ export function failOverlaySetup(reason: Error): void {
 }
 
 export async function showOverlayWindow(): Promise<void> {
+  await refreshOverlayInteraction();
   await setOverlayVisible(true);
 }
 
@@ -65,6 +103,7 @@ async function setOverlayVisible(visible: boolean): Promise<void> {
 
 export function clearOverlayWindow(target: window.Window): void {
   if (overlayWindow === target) {
+    clearOverlayFeedback();
     overlayWindow = undefined;
     overlayContext = undefined;
   }

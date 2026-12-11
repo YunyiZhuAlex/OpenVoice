@@ -20,6 +20,7 @@ function harness({ connectFails = false, authorized = true, autoReady = true } =
   let clipboard = 'original clipboard';
   let nextTimer = 0;
   let authorizationCallback, authorizationRequests = 0;
+  let visible = false, touchable = false;
   class Socket {
     callbacks = new Map();
     sent = [];
@@ -68,7 +69,7 @@ function harness({ connectFails = false, authorized = true, autoReady = true } =
     } },
     './BuildInfo': { BUILD_LABEL: 'test', LOG_DOMAIN: 0, LOG_TAG: 'test' },
     './HostRuntime': { hostRuntime: { isReady: true } },
-    './OverlayState': { async showOverlayWindow() {}, async hideOverlayWindow() {} }
+    '@kit.ArkUI': {}
   };
   const context = vm.createContext({
     console, Set, Map, ArrayBuffer, Promise,
@@ -88,10 +89,19 @@ function harness({ connectFails = false, authorized = true, autoReady = true } =
   }
   const insertion = load('TextInsertionTest');
   dependencies['./TextInsertionTest'] = insertion;
+  const overlay = load('OverlayState');
+  overlay.setOverlayAbility({ async showAbility() { visible = true; }, async hideAbility() { visible = false; } },
+    { isWindowShowing: () => visible, async setWindowTouchable(value) { touchable = value; } });
+  dependencies['./OverlayState'] = overlay;
   const api = load('DictateSession');
   api.initializeDictation();
   insertion.initializeTextInsertionTest();
   return { api, insertion, values, sockets, pasted, timers,
+    visible: () => visible, touchable: () => touchable,
+    async expire(ms) {
+      const [id, timer] = [...timers].find(([, x]) => x.ms === ms);
+      timers.delete(id); timer.fn(); await flush(); await flush();
+    },
     authorize() { authorized = true; authorizationCallback(2); },
     authorizationRequests: () => authorizationRequests,
     audio: data => input(data), setSendGate: gate => { sendGate = gate; },
@@ -210,6 +220,10 @@ function runtimeHarness() {
   silence.sockets[0].event(final(1, 'final after automatic stop'));
   silence.sockets[0].event({ type: 'done' }); await flush(); await flush();
   assert.deepEqual(silence.pasted, ['final after automatic stop']);
+  assert.equal(silence.visible(), true, 'final feedback survives done');
+  assert.equal(silence.touchable(), false, 'feedback passes through mouse input');
+  await silence.expire(2000);
+  assert.equal(silence.visible(), false);
   assert.equal(silence.timers.size, 0);
   console.log('PASS eight-second silence stop, speech reset and normal final insertion');
 
@@ -249,6 +263,7 @@ function runtimeHarness() {
   assert.deepEqual(h.pasted, ['中文，Hello 🙂', 'Second line\nUnicode。']);
   assert.equal(h.values.get('dictationState'), 'complete');
   assert.equal(h.api.isDictationActive(), false);
+  await h.expire(2000);
   assert.equal(h.timers.size, 0);
   console.log('PASS ordered PCM/stop, partial exclusion, Unicode multi-final dedup, done/close ordering');
 
@@ -284,6 +299,7 @@ function runtimeHarness() {
   await offline.api.toggleDictation({});
   assert.equal(offline.values.get('dictationState'), 'error');
   assert.equal(offline.api.isDictationActive(), false);
+  await offline.expire(4000);
   assert.equal(offline.timers.size, 0);
   console.log('PASS fatal errors and unavailable Host release session and timers');
 
@@ -312,4 +328,25 @@ function runtimeHarness() {
   assert.equal(late.values.get('dictationSentBytes'), 0, 'old send completion cannot alter new session metrics');
   await late.api.cancelDictation();
   console.log('PASS missing authorization and cancelled-session send completion');
+
+  const feedback = harness();
+  await feedback.api.toggleDictation({});
+  assert.equal(feedback.touchable(), true, 'Stop is clickable only during listening');
+  feedback.sockets[0].event({ type: 'error', utterance: 1, error: { message: 'sentence failed' } });
+  await flush(); await flush();
+  assert.equal(feedback.values.get('overlayFeedbackText'), 'sentence failed');
+  assert.equal(feedback.touchable(), false);
+  await feedback.expire(4000);
+  assert.equal(feedback.api.isDictationActive(), true, 'a sentence error does not end the session');
+  assert.equal(feedback.touchable(), true);
+  feedback.sockets[0].event(final(2, 'result feedback'));
+  await flush(); await flush();
+  assert.equal(feedback.values.get('overlayFeedbackKind'), 'result');
+  await feedback.api.cancelDictation();
+  assert.equal(feedback.visible(), false);
+  assert.equal(feedback.timers.size, 0, 'cancel removes feedback and session timers');
+  await feedback.api.toggleDictation({});
+  assert.equal(feedback.values.get('overlayFeedbackKind'), '', 'new capture clears old feedback');
+  await feedback.api.cancelDictation();
+  console.log('PASS result/error feedback expiry, listening-only Stop and cancellation cleanup');
 })().catch(error => { console.error(error); process.exitCode = 1; });

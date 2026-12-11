@@ -3,7 +3,8 @@ import { webSocket } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { audioCapture } from './AudioCapture';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from './BuildInfo';
-import { hideOverlayWindow, showOverlayWindow } from './OverlayState';
+import { clearOverlayFeedback, hasOverlayFeedback, hideOverlayWindow, refreshOverlayInteraction,
+  showOverlayFeedback, showOverlayWindow } from './OverlayState';
 import { hasTextInjectionAuthorization, insertTextToCurrentField, requestTextInjectionAuthorization } from './TextInsertionTest';
 import { hostRuntime } from './HostRuntime';
 
@@ -70,7 +71,7 @@ export async function requestDictation(context: common.UIAbilityContext): Promis
       AppStorage.set('dictationState', 'error');
       AppStorage.set('dictationError', AppStorage.get<string>('hostMessage') ?? 'Local Host is not ready.');
       stateListener?.();
-      await showOverlayWindow();
+      await showOverlayFeedback('error', AppStorage.get<string>('dictationError') ?? 'Local Host is not ready.');
       return;
     }
     const granted = await audioCapture.refreshPermission(context);
@@ -127,7 +128,7 @@ export async function toggleDictation(context: common.UIAbilityContext): Promise
   if (!hasTextInjectionAuthorization()) {
     AppStorage.set('dictationState', 'error');
     AppStorage.set('dictationError', 'Approve input injection in the configuration window before Dictate.');
-    await showOverlayWindow();
+    await showOverlayFeedback('error', 'Approve input injection in Settings before transcribing.');
     return;
   }
   const session = new ListenSession(context);
@@ -172,6 +173,7 @@ class ListenSession {
   constructor(context: common.UIAbilityContext) { this.context = context; }
 
   async start(): Promise<void> {
+    clearOverlayFeedback();
     AppStorage.set('dictationError', '');
     AppStorage.set('dictationPartial', '');
     AppStorage.set('dictationTranscript', '');
@@ -342,7 +344,10 @@ class ListenSession {
         this.insertion = insertTextToCurrentField(text, () => this.active);
         try {
           await this.insertion;
-          if (this.active) { this.log('inserted utterance=' + event.utterance.toString() + ' chars=' + text.length); }
+          if (this.active) {
+            this.log('inserted utterance=' + event.utterance.toString() + ' chars=' + text.length);
+            await showOverlayFeedback('result', text);
+          }
         } finally {
           this.insertion = undefined;
         }
@@ -350,6 +355,7 @@ class ListenSession {
       }
       case 'error':
         AppStorage.set('dictationError', event.error?.message ?? 'Host utterance failed');
+        await showOverlayFeedback('error', event.error?.message ?? 'This sentence could not be transcribed.');
         break;
       case 'done':
         await this.end('complete', '');
@@ -367,6 +373,9 @@ class ListenSession {
     this.phase = phase;
     AppStorage.set('dictationState', phase);
     stateListener?.();
+    void refreshOverlayInteraction().catch((error: Error) => {
+      hilog.error(LOG_DOMAIN, LOG_TAG, 'Overlay interaction update failed: %{public}s', String(error));
+    });
   }
 
   private waitForFinish(): void {
@@ -417,7 +426,8 @@ class ListenSession {
       void this.socket.close().catch(() => {});
       await audioCapture.stop();
       await this.insertion?.catch(() => {});
-      if (state !== 'error') { await hideOverlayWindow(); }
+      if (state === 'idle') { clearOverlayFeedback(); }
+      if (state !== 'error' && !hasOverlayFeedback()) { await hideOverlayWindow(); }
     } catch (error) {
       state = 'error';
       message = 'Session cleanup failed: ' + String(error);
@@ -427,6 +437,7 @@ class ListenSession {
       AppStorage.set('dictationPartial', '');
       if (current === this) { current = undefined; }
     }
+    if (state === 'error') { await showOverlayFeedback('error', message); }
   }
 
   private log(message: string): void {

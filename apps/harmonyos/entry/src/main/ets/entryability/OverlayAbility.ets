@@ -5,7 +5,7 @@ import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { clearOverlayWindow, failOverlaySetup, setOverlayAbility } from '../OverlayState';
 
 const OVERLAY_WIDTH: number = 640;
-const OVERLAY_HEIGHT: number = 180;
+const OVERLAY_HEIGHT: number = 240;
 const OVERLAY_BOTTOM_MARGIN: number = 80;
 
 export default class OverlayAbility extends UIAbility {
