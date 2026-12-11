@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "dev.openvoice.pc",
     "vendor": "OpenVoice",
-    "versionCode": 18,
-    "versionName": "0.6.4",
+    "versionCode": 25,
+    "versionName": "0.8.2",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

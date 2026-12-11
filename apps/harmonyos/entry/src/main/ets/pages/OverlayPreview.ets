@@ -1,8 +1,9 @@
 @Entry
 @Component
 struct OverlayPreview {
-  @StorageLink('audioCaptureState') audioCaptureState: string = 'idle';
-  @StorageLink('audioCaptureError') audioCaptureError: string = '';
+  @StorageLink('dictationState') dictationState: string = 'idle';
+  @StorageLink('dictationError') dictationError: string = '';
+  @StorageLink('dictationPartial') dictationPartial: string = '';
   @StorageLink('audioCaptureBytes') audioCaptureBytes: number = 0;
   @StorageLink('audioCaptureLevel') audioCaptureLevel: number = 0;
 
@@ -13,21 +14,26 @@ struct OverlayPreview {
           .fontSize(18)
           .fontWeight(FontWeight.Medium)
           .fontColor('#FFFFFF')
-        Text(this.audioCaptureState === 'recording' ? 'Recording' :
-          this.audioCaptureState === 'starting' ? 'Starting microphone' :
-          this.audioCaptureState === 'stopping' ? 'Stopping microphone' :
-          this.audioCaptureState === 'error' ? 'Microphone unavailable' : 'Microphone off')
+        Text(this.dictationState === 'recording' ? 'Recording' :
+          this.dictationState === 'connecting' ? 'Connecting to local Host' :
+          this.dictationState === 'finishing' ? 'Processing local audio' :
+          this.dictationState === 'error' ? 'Dictate failed' : 'Microphone off')
           .fontSize(13)
           .fontColor('#D7DCEC')
-        Text(this.audioCaptureState === 'recording' ?
+        Text(this.dictationState === 'error' ? this.dictationError :
+          this.dictationPartial.length > 0 ? this.dictationPartial :
+          this.dictationState === 'recording' ?
           this.audioCaptureBytes.toString() + ' bytes · input level ' + this.audioCaptureLevel.toFixed(1) + '%' :
-          this.audioCaptureState === 'error' ? this.audioCaptureError : 'Alt + Space to start')
+          this.dictationState === 'finishing' ? 'Waiting for final text · use Cancel Dictate to discard' : 'Alt + Space to start')
           .fontSize(12)
           .fontColor('#D7DCEC')
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .alignItems(HorizontalAlign.Start)
-      Blank()
+      .layoutWeight(1)
       Text('Alt + Space')
+        .margin({ left: 12 })
         .fontSize(12)
         .fontColor('#FFFFFF')
         .padding({ left: 12, right: 12, top: 7, bottom: 7 })

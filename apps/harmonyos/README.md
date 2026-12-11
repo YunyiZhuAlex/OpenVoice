@@ -2,25 +2,37 @@
 
 Native ArkTS / ArkUI application for **PC/2in1 only**. The current client
 captures 16 kHz, mono, PCM16 little-endian audio through AudioCapturer.
-Audio is processed in memory for capture validation; it is not saved or
-sent to a Host. Translate, Agent, Models and History are not implemented.
-A minimal text insertion entry point uses the system clipboard and
-user-authorized NDK Ctrl+V injection; it does not depend on audio or Host.
+Audio streams to the manually started local Python Host over its existing
+`/v1/listen` WebSocket. Native CPU VAD, ASR and optional LLM cleanup produce
+final text, which is pasted using the system clipboard and user-authorized
+NDK Ctrl+V injection. Translate, Agent, Models and History are not implemented.
+The fixed-text insertion test remains independent of audio and Host.
 
-The configuration window also provides a manually started local CPU Host with
-resident ASR/LLM workers. Live capture is not connected to it in this baseline;
-use the fixed-audio test client below to exercise the Host.
+The native WebSocket disables the system proxy and enables API 26's
+`supportOriginPort` so its Origin includes port 8765 and satisfies the existing
+Host same-origin check.
 
 ## Usage and lifecycle
 
 1. Launch OpenVoice and select **Enable microphone** in the configuration
    window. Grant access in the system prompt. If denied, enable microphone
    access in system Settings.
-2. Close the configuration window with X to hide it. Tray left-click or
+2. Grant **Request injection access** and start **Local CPU Host** manually.
+   Wait for model readiness in the runtime logs. Do not arm the fixed-text test
+   when testing voice input.
+3. Close the configuration window with X to hide it. Tray left-click or
    right-click **Settings** restores the same window.
-3. Press **left Alt + Space** to show the recording overlay and start capture.
-   Press again to stop capture, release resources and hide the overlay.
-4. Use the tray's system **Exit** item to exit the application.
+4. Focus an editable field in another app. Press **left Alt + Space** to connect
+   to the Host. Capture starts after session readiness; wait for **Recording**
+   before speaking. Partials are previewed; each non-empty final
+   is pasted once at the current caret. Keep the intended editor focused.
+5. Press again to stop capture and send the remaining audio before `stop`.
+   The overlay shows processing until `done`; cold CPU cleanup can take tens
+   of seconds. Finishing tolerates 180 seconds without protocol progress.
+   Further hotkeys during finishing do not start another session. Use
+   **Cancel Dictate** in the configuration window to discard pending results;
+   text already pasted is not withdrawn.
+6. Use the tray's system **Exit** item to exit the application.
 
 For the text insertion check, grant input injection from the configuration
 window, arm the Unicode sample, then focus a text field in another app and
@@ -38,7 +50,10 @@ updated, and cannot be rolled back without read access.
 it does not require arming the test. It checks current injection authorization,
 writes local-device plain text, and sends Ctrl+V to the focused app. Completion
 means the injection API accepted the key events, not that the target editor
-confirmed insertion. Callers must keep focus on the intended editor.
+confirmed insertion. Callers must keep focus on the intended editor. A session
+may pass a cancellation guard, checked before writing and again before Ctrl+V.
+Cancellation during clipboard writing can leave the clipboard changed without
+sending the paste shortcut.
 
 BootstrapAbility registers the native statusBarManager tray item, starts the
 singleton EntryAbility attached to that tray process, then finishes.
@@ -75,7 +90,7 @@ Use DevEco Studio **26.0.1.450** and its bundled toolchain:
 | OHPM / HDC | 26.0.1.220 / 3.2.0f |
 | Development device | HarmonyOS 7.0.0.130 SP9, API 26.0.1, PC/2in1 |
 
-A real PC with developer mode, USB debugging and HDC authorization is required.
+A real PC with developer mode and an authorized USB or wireless HDC connection is required.
 Set DEVECO_HOME to the current Studio installation directory in your terminal.
 Use the bundled tools rather than another version on PATH.
 
@@ -131,8 +146,8 @@ The configuration window's **Local CPU Host** panel starts/stops bundled OHOS
 CPython 3.12.14. It reuses `host/sessions` and `host/router`, including prompts,
 segmentation, partial/final events and the `/v1/listen` WebSocket contract.
 Two resident, CPU-only llama-server processes listen on loopback ports 8100
-(ASR) and 8101 (LLM); the Host listens on 8765. Use the fixed-audio client
-below to exercise its `/v1/listen` endpoint. No cloud provider or automatic model download is used.
+(ASR) and 8101 (LLM); the Host listens on 8765. The Client streams live PCM to
+its `/v1/listen` endpoint. No cloud provider or automatic model download is used.
 
 | Stage | Model | Runtime |
 | --- | --- | --- |
@@ -221,12 +236,23 @@ client. It exercises sequential Chinese/English sessions, real-time partials,
 LLM cleanup and invalid-session errors; it does not connect live microphone
 capture. Keep event reports under ignored build directories.
 
+Run the Client's focused offline ordering checks with bundled Node/TypeScript:
+
+```powershell
+& (Join-Path $env:DEVECO_HOME 'tools\node\node.exe') .\scripts\test-session.cjs $env:DEVECO_HOME
+```
+
+These control platform calls to check stop ordering, final deduplication,
+disconnects and cancellation races. Real microphone, focus and text insertion
+still require device acceptance.
+
 ## Deployment and logs
 
 Set $targetId to the authorized device returned by HDC:
 
-For wireless debugging, use its current `IP:port` and run `hdc tconn $targetId`
-first. All commands below select the target explicitly.
+For wireless debugging, use the device's current `IP:port` as `$targetId` and
+run `hdc tconn $targetId` with the bundled HDC first. All deployment, forwarding
+and Shell commands below select that target explicitly.
 
 ```powershell
 $hdc = Join-Path $env:DEVECO_HOME 'sdk\default\openharmony\toolchains\hdc.exe'
@@ -258,6 +284,11 @@ as a fallback; a signing identity change can prevent replacement.
 - Confirm keyboard/IME focus stays in the other app, mouse clicks pass through,
   and no separate overlay Dock or task-switcher entry appears.
 - Repeat start/stop; check resources are released and the level returns to zero.
+- With local Host running, dictate Chinese/English into another app, stop and
+  wait for final text and `done`. Repeat; verify partials are not pasted and
+  multiple final segments are each inserted once. Cancel during processing and
+  confirm subsequent results are discarded. With Host stopped, confirm a clear
+  connection error and released microphone, then restart Host and retry.
 - Exit during recording and while idle; confirm no window, tray, microphone
   indicator or application process remains, then relaunch.
 - For text insertion, test with both empty and non-empty clipboards, mixed

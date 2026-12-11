@@ -1,0 +1,353 @@
+import { common } from '@kit.AbilityKit';
+import { webSocket } from '@kit.NetworkKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { audioCapture } from './AudioCapture';
+import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from './BuildInfo';
+import { hideOverlayWindow, showOverlayWindow } from './OverlayState';
+import { hasTextInjectionAuthorization, insertTextToCurrentField } from './TextInsertionTest';
+
+interface ListenResult {
+  request_id: string;
+  text: string;
+}
+
+interface ListenError {
+  code: string;
+  message: string;
+}
+
+interface ListenEvent {
+  type: string;
+  request_id?: string;
+  utterance?: number;
+  text?: string;
+  raw?: string;
+  result?: ListenResult;
+  error?: ListenError;
+}
+
+interface ListenAudio {
+  encoding: string;
+  sample_rate: number;
+  channels: number;
+}
+
+interface ListenOptions {
+  mode: string;
+  language: string;
+  speed: string;
+}
+
+interface ListenVad {
+  model: string;
+  end_silence_ms: number;
+  partials: boolean;
+}
+
+interface ListenStart {
+  type: string;
+  audio: ListenAudio;
+  options: ListenOptions;
+  vad: ListenVad;
+}
+
+let current: ListenSession | undefined;
+let sequence: number = 0;
+
+export function initializeDictation(): void {
+  AppStorage.setOrCreate('dictationState', 'idle');
+  AppStorage.setOrCreate('dictationError', '');
+  AppStorage.setOrCreate('dictationPartial', '');
+  AppStorage.setOrCreate('dictationTranscript', '');
+  AppStorage.setOrCreate('dictationEvents', '');
+  AppStorage.setOrCreate('dictationSentBytes', 0);
+}
+
+export function isDictationActive(): boolean {
+  return current !== undefined;
+}
+
+export async function toggleDictation(context: common.UIAbilityContext): Promise<void> {
+  if (current) {
+    await current.stop();
+    return;
+  }
+  if (!hasTextInjectionAuthorization()) {
+    AppStorage.set('dictationState', 'error');
+    AppStorage.set('dictationError', 'Approve input injection in the configuration window before Dictate.');
+    await showOverlayWindow();
+    return;
+  }
+  const session = new ListenSession(context);
+  current = session;
+  await session.start();
+}
+
+export async function cancelDictation(): Promise<void> {
+  await current?.end('idle', 'Cancelled');
+}
+
+// One /v1/listen session. Audio and event queues belong to this instance so
+// callbacks from a closed connection cannot act on a subsequent recording.
+class ListenSession {
+  private readonly context: common.UIAbilityContext;
+  private readonly socket: webSocket.WebSocket = webSocket.createWebSocket();
+  private readonly id: number = ++sequence;
+  private active: boolean = true;
+  private phase: string = 'connecting';
+  private doneReceived: boolean = false;
+  private timer: number = -1;
+  private readyResolve: (() => void) | undefined;
+  private readyReject: ((error: Error) => void) | undefined;
+  private audioQueue: Promise<void> = Promise.resolve();
+  private eventQueue: Promise<void> = Promise.resolve();
+  private insertion: Promise<void> | undefined;
+  private queuedBytes: number = 0;
+  private sentBytes: number = 0;
+  private readonly requests: Set<string> = new Set<string>();
+  private readonly utterances: Set<number> = new Set<number>();
+  private readonly failedUtterances: Set<number> = new Set<number>();
+  private readonly trace: string[] = [];
+
+  constructor(context: common.UIAbilityContext) { this.context = context; }
+
+  async start(): Promise<void> {
+    AppStorage.set('dictationError', '');
+    AppStorage.set('dictationPartial', '');
+    AppStorage.set('dictationTranscript', '');
+    AppStorage.set('dictationEvents', '');
+    AppStorage.set('dictationSentBytes', 0);
+    this.setPhase('connecting');
+    try {
+      await showOverlayWindow();
+      if (!this.active) { return; }
+      const ready = new Promise<void>((resolve, reject) => {
+        this.readyResolve = resolve;
+        this.readyReject = reject;
+      });
+      this.socket.on('open', () => {
+        if (!this.active) { return; }
+        this.log('open');
+        const start: ListenStart = {
+          type: 'start',
+          audio: { encoding: 'pcm_s16le', sample_rate: 16000, channels: 1 },
+          options: { mode: 'polish', language: 'auto', speed: 'accurate' },
+          vad: { model: 'silero', end_silence_ms: 512, partials: true }
+        };
+        void this.socket.send(JSON.stringify(start)).then((sent: boolean) => {
+          if (!sent) { void this.fail(new Error('Unable to initialize local Host session')); }
+        }).catch((error: Error) => { void this.fail(error); });
+      });
+      this.socket.on('message', (_error, data: string | ArrayBuffer) => {
+        if (!this.active) { return; }
+        try {
+          if (typeof data !== 'string') { throw new Error('Host sent a non-text event'); }
+          const event = JSON.parse(data) as ListenEvent;
+          if (typeof event.type !== 'string') { throw new Error('Host event has no type'); }
+          this.log(event.type + ' utterance=' + String(event.utterance ?? '-') +
+            (event.type === 'ready' ? ' request=' + String(event.request_id) : ''));
+          // A normal close can arrive while final insertion is still awaiting the clipboard.
+          if (event.type === 'done') { this.doneReceived = true; }
+          if (event.type === 'error') {
+            if (typeof event.utterance !== 'number') {
+              void this.fail(new Error(event.error?.message ?? 'Host session failed'));
+              return;
+            }
+            this.failedUtterances.add(event.utterance);
+          }
+          if (this.phase === 'finishing') { this.waitForFinish(); }
+          this.eventQueue = this.eventQueue.then(() => this.handle(event))
+            .catch((error: Error) => this.fail(error));
+        } catch (error) {
+          void this.fail(error as Error);
+        }
+      });
+      this.socket.on('error', (error) => {
+        hilog.error(LOG_DOMAIN, LOG_TAG, 'WebSocket error: %{public}s', JSON.stringify(error));
+        void this.fail(new Error('Local Host connection failed. Start local Host and retry.'));
+      });
+      this.socket.on('close', () => {
+        if (this.active && !this.doneReceived) {
+          void this.fail(new Error('Local Host disconnected before done.'));
+        }
+      });
+      this.timer = setTimeout(() => {
+        void this.fail(new Error('Local Host did not accept the session within 15 seconds.'));
+      }, 15000);
+      // Preserve the non-default port in Origin for the Host's same-origin check.
+      void this.socket.connect('ws://127.0.0.1:8765/v1/listen', {
+        proxy: 'no-proxy', supportOriginPort: true
+      })
+        .then((connected: boolean) => {
+          if (!connected) { void this.fail(new Error('Unable to connect to local Host.')); }
+          if (!this.active) { void this.socket.close().catch(() => {}); }
+        }).catch((error: Error) => { void this.fail(error); });
+      await ready;
+      if (!this.active) { return; }
+      await audioCapture.start(this.context, (buffer: ArrayBuffer) => this.sendAudio(buffer),
+        (message: string) => { void this.fail(new Error(message)); });
+      if (!this.active) { await audioCapture.stop(); return; }
+      this.setPhase('recording');
+    } catch (error) {
+      await this.fail(error as Error);
+    }
+  }
+
+  async stop(): Promise<void> {
+    if (this.phase === 'connecting') {
+      await this.end('idle', 'Cancelled');
+      return;
+    }
+    if (!this.active || this.phase !== 'recording') { return; }
+    this.setPhase('finishing');
+    this.waitForFinish();
+    try {
+      await audioCapture.stop();
+      await this.audioQueue;
+      if (!this.active) { return; }
+      if (!(await this.socket.send('{"type":"stop"}'))) {
+        throw new Error('Unable to send stop to local Host');
+      }
+      if (!this.active) { return; }
+      this.log('stop sent bytes=' + this.sentBytes.toString());
+    } catch (error) {
+      await this.fail(error as Error);
+    }
+  }
+
+  private sendAudio(buffer: ArrayBuffer): void {
+    if (!this.active || this.phase === 'finishing') { return; }
+    if (buffer.byteLength % 2 !== 0 || buffer.byteLength > 64000) {
+      void this.fail(new Error('Invalid PCM frame size'));
+      return;
+    }
+    if (this.queuedBytes + buffer.byteLength > 160000) {
+      void this.fail(new Error('Local Host audio transmission stalled for over five seconds.'));
+      return;
+    }
+    const frame = buffer.slice(0); // AudioCapturer owns/reuses the callback buffer.
+    this.queuedBytes += frame.byteLength;
+    this.audioQueue = this.audioQueue.then(async () => {
+      try {
+        if (!this.active) { return; }
+        if (!(await this.socket.send(frame))) { throw new Error('Unable to send PCM to local Host'); }
+        if (!this.active) { return; }
+        this.sentBytes += frame.byteLength;
+        AppStorage.set('dictationSentBytes', this.sentBytes);
+      } finally {
+        this.queuedBytes -= frame.byteLength;
+      }
+    }).catch((error: Error) => this.fail(error));
+  }
+
+  private async handle(event: ListenEvent): Promise<void> {
+    if (!this.active) { return; }
+    switch (event.type) {
+      case 'ready':
+        if (!this.readyResolve) { throw new Error('Duplicate Host ready event'); }
+        this.clearTimer();
+        this.readyResolve();
+        this.readyResolve = undefined;
+        this.readyReject = undefined;
+        break;
+      case 'partial':
+        if (this.phase === 'recording') { AppStorage.set('dictationPartial', event.text ?? ''); }
+        break;
+      case 'transcript':
+        AppStorage.set('dictationPartial', event.raw ?? '');
+        break;
+      case 'speech_end':
+      case 'speech_dropped':
+        AppStorage.set('dictationPartial', '');
+        break;
+      case 'final': {
+        const result = event.result;
+        if (!result || typeof result.text !== 'string' || typeof result.request_id !== 'string' ||
+          typeof event.utterance !== 'number') { throw new Error('Invalid Host final event'); }
+        if (this.requests.has(result.request_id) || this.utterances.has(event.utterance) ||
+          this.failedUtterances.has(event.utterance)) { break; }
+        this.requests.add(result.request_id);
+        this.utterances.add(event.utterance);
+        const text = result.text.trim();
+        if (text.length === 0) { break; }
+        const previous = AppStorage.get<string>('dictationTranscript') ?? '';
+        AppStorage.set('dictationTranscript', previous.length > 0 ? previous + '\n' + text : text);
+        this.insertion = insertTextToCurrentField(text, () => this.active);
+        try {
+          await this.insertion;
+          if (this.active) { this.log('inserted utterance=' + event.utterance.toString() + ' chars=' + text.length); }
+        } finally {
+          this.insertion = undefined;
+        }
+        break;
+      }
+      case 'error':
+        AppStorage.set('dictationError', event.error?.message ?? 'Host utterance failed');
+        break;
+      case 'done':
+        await this.end('complete', '');
+        break;
+      case 'speech_start':
+        break;
+      default:
+        throw new Error('Unsupported Dictate event: ' + event.type);
+    }
+  }
+
+  private setPhase(phase: string): void {
+    this.phase = phase;
+    AppStorage.set('dictationState', phase);
+  }
+
+  private waitForFinish(): void {
+    this.clearTimer();
+    // CPU cold prompt processing can exceed macOS's 30-second finish timeout.
+    this.timer = setTimeout(() => {
+      void this.fail(new Error('Local Host made no finishing progress for 180 seconds.'));
+    }, 180000);
+  }
+
+  private clearTimer(): void {
+    if (this.timer >= 0) { clearTimeout(this.timer); this.timer = -1; }
+  }
+
+  private async fail(error: Error): Promise<void> {
+    await this.end('error', error.message ?? String(error));
+  }
+
+  async end(state: string, message: string): Promise<void> {
+    if (!this.active) { return; }
+    this.active = false; // Invalidate queued events and guarded clipboard operations first.
+    this.clearTimer();
+    this.readyReject?.(new Error(message));
+    this.readyReject = undefined;
+    this.readyResolve = undefined;
+    this.log(state + (message.length > 0 ? ': ' + message : ''));
+    try {
+      this.socket.off('open');
+      this.socket.off('message');
+      this.socket.off('error');
+      this.socket.off('close');
+      void this.socket.close().catch(() => {});
+      await audioCapture.stop();
+      await this.insertion?.catch(() => {});
+      if (state !== 'error') { await hideOverlayWindow(); }
+    } catch (error) {
+      state = 'error';
+      message = 'Session cleanup failed: ' + String(error);
+    } finally {
+      this.setPhase(state);
+      AppStorage.set('dictationError', message);
+      AppStorage.set('dictationPartial', '');
+      if (current === this) { current = undefined; }
+    }
+  }
+
+  private log(message: string): void {
+    const line = 'session=' + this.id.toString() + ' ' + message;
+    this.trace.push(line);
+    if (this.trace.length > 40) { this.trace.shift(); }
+    AppStorage.set('dictationEvents', this.trace.join('\n'));
+    hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s %{public}s', BUILD_LABEL, line);
+  }
+}

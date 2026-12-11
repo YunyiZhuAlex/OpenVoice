@@ -20,6 +20,8 @@ class AudioCapture {
   private lastMetricsUpdate: number = 0;
   private lastMetricsLog: number = 0;
   private totalBytes: number = 0;
+  private onPCM: ((buffer: ArrayBuffer) => void) | undefined;
+  private onFailure: ((message: string) => void) | undefined;
 
   initialize(): void {
     AppStorage.setOrCreate('microphonePermissionStatus', 'not-requested');
@@ -75,7 +77,8 @@ class AudioCapture {
     return result === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
   }
 
-  async start(context: common.UIAbilityContext): Promise<void> {
+  async start(context: common.UIAbilityContext, onPCM?: (buffer: ArrayBuffer) => void,
+    onFailure?: (message: string) => void): Promise<void> {
     if (this.closing) {
       throw new Error('Application is exiting');
     }
@@ -92,6 +95,8 @@ class AudioCapture {
       throw new Error('Previous audio capture must be released before starting');
     }
 
+    this.onPCM = onPCM;
+    this.onFailure = onFailure;
     const operation = this.startInternal(context);
     this.startOperation = operation;
     try {
@@ -237,6 +242,7 @@ class AudioCapture {
   }
 
   private readonly onReadData = (buffer: ArrayBuffer): void => {
+    this.onPCM?.(buffer);
     const samples = new DataView(buffer);
     let sumSquares: number = 0;
     let sampleCount: number = 0;
@@ -288,6 +294,7 @@ class AudioCapture {
 
   private async handleInterruption(message: string): Promise<void> {
     hilog.warn(LOG_DOMAIN, LOG_TAG, '%{public}s %{public}s', BUILD_LABEL, message);
+    this.onFailure?.(message);
     try {
       await this.stop();
       AppStorage.set('audioCaptureState', 'error');
@@ -350,6 +357,8 @@ class AudioCapture {
 
     if (!this.capturer && !this.backgroundTaskStarted) {
       this.ownerContext = undefined;
+      this.onPCM = undefined;
+      this.onFailure = undefined;
     }
     if (failure) {
       throw failure;

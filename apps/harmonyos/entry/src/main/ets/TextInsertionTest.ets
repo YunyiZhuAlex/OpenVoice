@@ -39,6 +39,10 @@ export function armTextInsertionTest(text: string): void {
   if (AppStorage.get('audioCaptureState') !== 'idle') {
     throw new Error('Stop microphone capture before arming text insertion.');
   }
+  const state = AppStorage.get<string>('dictationState');
+  if (state === 'connecting' || state === 'recording' || state === 'finishing') {
+    throw new Error('Finish or cancel Dictate before arming text insertion.');
+  }
   if (text.length === 0) {
     throw new Error('Text to insert must not be empty.');
   }
@@ -67,7 +71,7 @@ export function cancelTextInsertionTest(): void {
   hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s armed text insertion cancelled', BUILD_LABEL);
 }
 
-export async function insertTextToCurrentField(text: string): Promise<void> {
+export async function insertTextToCurrentField(text: string, canInsert: () => boolean = () => true): Promise<void> {
   if (text.length === 0) {
     throw new Error('Text to insert must not be empty.');
   }
@@ -76,6 +80,7 @@ export async function insertTextToCurrentField(text: string): Promise<void> {
   }
   inserting = true;
   try {
+    if (!canInsert()) { throw new Error('Text insertion was cancelled.'); }
     // Check immediately before touching the clipboard. If authorization is
     // missing or was revoked, leave the user's clipboard unchanged.
     if (!hasTextInjectionAuthorization()) {
@@ -87,6 +92,8 @@ export async function insertTextToCurrentField(text: string): Promise<void> {
     property.shareOption = pasteboard.ShareOption.LOCALDEVICE;
     pasteData.setProperty(property);
     await pasteboard.getSystemPasteboard().setData(pasteData);
+
+    if (!canInsert()) { throw new Error('Text insertion was cancelled after the clipboard update.'); }
 
     AppStorage.set('textInsertionTestStatus', 'Clipboard updated. Sending Ctrl + V to the focused app.');
     const result = textInput.injectCtrlV();

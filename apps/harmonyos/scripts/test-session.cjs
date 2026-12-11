@@ -1,0 +1,192 @@
+// Targeted session-ordering checks using DevEco's TypeScript compiler and Node assertions.
+// Platform calls are controlled here; these checks do not establish device behavior.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require(path.join(process.argv[2], 'tools/hvigor/hvigor/node_modules/typescript'));
+const source = path.resolve(__dirname, '../entry/src/main/ets');
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+
+function harness({ connectFails = false, authorized = true } = {}) {
+  const values = new Map([['audioCaptureState', 'idle']]);
+  const timers = new Map();
+  const sockets = [];
+  const pasted = [];
+  let input;
+  let sendGate;
+  let clipboardGate;
+  let clipboard = 'original clipboard';
+  let nextTimer = 0;
+  class Socket {
+    callbacks = new Map();
+    sent = [];
+    on(type, fn) { this.callbacks.set(type, fn); }
+    off(type) { this.callbacks.delete(type); }
+    emit(type, data) { this.callbacks.get(type)?.(undefined, data); }
+    event(event) { this.emit('message', JSON.stringify(event)); }
+    async connect(url, options) {
+      assert.equal(url, 'ws://127.0.0.1:8765/v1/listen');
+      assert.equal(options.proxy, 'no-proxy');
+      assert.equal(options.supportOriginPort, true);
+      if (connectFails) throw new Error('Connection refused');
+      queueMicrotask(() => this.emit('open', {}));
+      return true;
+    }
+    async send(data) {
+      this.sent.push(data);
+      if (typeof data === 'string' && JSON.parse(data).type === 'start') {
+        queueMicrotask(() => this.event({ type: 'ready', request_id: 'test-request' }));
+      }
+      if (typeof data !== 'string' && sendGate) await sendGate.promise;
+      return true;
+    }
+    async close() { return true; }
+  }
+  const dependencies = {
+    '@kit.AbilityKit': {},
+    '@kit.NetworkKit': { webSocket: { createWebSocket() { const socket = new Socket(); sockets.push(socket); return socket; } } },
+    '@kit.PerformanceAnalysisKit': { hilog: { info() {}, error() {} } },
+    '@kit.BasicServicesKit': { pasteboard: {
+      MIMETYPE_TEXT_PLAIN: 'text/plain', ShareOption: { LOCALDEVICE: 0 },
+      createData(_type, text) { return { text, getProperty() { return {}; }, setProperty() {} }; },
+      getSystemPasteboard() { return { async setData(data) {
+        clipboard = data.text;
+        if (clipboardGate) await clipboardGate.promise;
+      } }; }
+    } },
+    'libtextinject.so': { default: {
+      getInjectionStatus() { return { result: 0, status: authorized ? 2 : 0 }; },
+      injectCtrlV() { pasted.push(clipboard); return 0; }
+    } },
+    './AudioCapture': { audioCapture: {
+      async start(_context, onPCM) { input = onPCM; values.set('audioCaptureState', 'recording'); },
+      async stop() { input = undefined; values.set('audioCaptureState', 'idle'); }
+    } },
+    './BuildInfo': { BUILD_LABEL: 'test', LOG_DOMAIN: 0, LOG_TAG: 'test' },
+    './OverlayState': { async showOverlayWindow() {}, async hideOverlayWindow() {} }
+  };
+  const context = vm.createContext({
+    console, Set, Map, ArrayBuffer, Promise,
+    AppStorage: { get: key => values.get(key), set: (key, value) => values.set(key, value),
+      setOrCreate: (key, value) => { if (!values.has(key)) values.set(key, value); } },
+    setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
+    clearTimeout(id) { timers.delete(id); }
+  });
+  function load(name) {
+    const module = { exports: {} };
+    const js = ts.transpileModule(fs.readFileSync(path.join(source, name + '.ets'), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 }
+    }).outputText;
+    vm.runInContext(`(function(require, module, exports) { ${js}\n})`, context)(
+      name => { assert.ok(name in dependencies, name); return dependencies[name]; }, module, module.exports);
+    return module.exports;
+  }
+  const insertion = load('TextInsertionTest');
+  dependencies['./TextInsertionTest'] = insertion;
+  const api = load('DictateSession');
+  api.initializeDictation();
+  insertion.initializeTextInsertionTest();
+  return { api, insertion, values, sockets, pasted, timers,
+    audio: data => input(data), setSendGate: gate => { sendGate = gate; },
+    setClipboardGate: gate => { clipboardGate = gate; }, clipboard: () => clipboard };
+}
+
+const final = (utterance, text, request = `request-${utterance}`) => ({
+  type: 'final', utterance, result: { request_id: request, text }
+});
+
+(async () => {
+  const h = harness();
+  await h.api.toggleDictation({});
+  const socket = h.sockets[0];
+  const start = JSON.parse(socket.sent[0]);
+  assert.equal(start.options.mode, 'polish');
+  assert.deepEqual(start.audio, { encoding: 'pcm_s16le', sample_rate: 16000, channels: 1 });
+  const gate = deferred();
+  h.setSendGate(gate);
+  const pcm = new Uint8Array([1, 0, 2, 0]);
+  h.audio(pcm.buffer);
+  pcm.fill(0);
+  await flush();
+  const stopping = h.api.toggleDictation({});
+  await flush();
+  assert.equal(socket.sent.filter(x => typeof x === 'string').length, 1, 'stop waits for PCM sends');
+  assert.deepEqual(Array.from(new Uint8Array(socket.sent[1])), [1, 0, 2, 0], 'capture buffer is copied');
+  gate.resolve();
+  await stopping;
+  assert.equal(JSON.parse(socket.sent.at(-1)).type, 'stop');
+  assert.ok([...h.timers.values()].some(x => x.ms === 180000));
+  assert.throws(() => h.insertion.armTextInsertionTest('test'), /Finish or cancel/);
+  socket.event({ type: 'partial', text: 'not final' });
+  socket.event({ type: 'transcript', raw: 'not final' });
+  await flush();
+  assert.equal(h.pasted.length, 0);
+  socket.event(final(1, '中文，Hello 🙂'));
+  socket.event(final(1, 'duplicate request'));
+  socket.event(final(1, 'duplicate utterance', 'another-id'));
+  socket.event(final(2, 'Second line\nUnicode。'));
+  socket.event(final(3, '   '));
+  socket.event({ type: 'done' });
+  socket.emit('close');
+  await flush(); await flush();
+  assert.deepEqual(h.pasted, ['中文，Hello 🙂', 'Second line\nUnicode。']);
+  assert.equal(h.values.get('dictationState'), 'complete');
+  assert.equal(h.api.isDictationActive(), false);
+  assert.equal(h.timers.size, 0);
+  console.log('PASS ordered PCM/stop, partial exclusion, Unicode multi-final dedup, done/close ordering');
+
+  const c = harness();
+  await c.api.toggleDictation({});
+  const clipboardGate = deferred();
+  c.setClipboardGate(clipboardGate);
+  const oldMessage = c.sockets[0].callbacks.get('message');
+  c.sockets[0].event(final(1, 'cancel during clipboard write'));
+  await flush();
+  const cancelling = c.api.cancelDictation();
+  clipboardGate.resolve();
+  await cancelling; await flush();
+  assert.deepEqual(c.pasted, [], 'no Ctrl+V after cancellation during async clipboard write');
+  assert.equal(c.api.isDictationActive(), false);
+  c.setClipboardGate(undefined);
+  await c.api.toggleDictation({});
+  oldMessage(undefined, JSON.stringify(final(2, 'stale previous session')));
+  c.sockets[1].event(final(1, 'new session'));
+  c.sockets[1].event({ type: 'done' });
+  await flush(); await flush();
+  assert.deepEqual(c.pasted, ['new session']);
+  console.log('PASS cancel during clipboard write, stale events, next session');
+
+  const e = harness();
+  await e.api.toggleDictation({});
+  e.sockets[0].event(final(1, 'queued before fatal error'));
+  e.sockets[0].event({ type: 'error', error: { code: 'internal', message: 'Host failed' } });
+  await flush();
+  assert.deepEqual(e.pasted, []);
+  assert.equal(e.values.get('dictationState'), 'error');
+  const offline = harness({ connectFails: true });
+  await offline.api.toggleDictation({});
+  assert.equal(offline.values.get('dictationState'), 'error');
+  assert.equal(offline.api.isDictationActive(), false);
+  assert.equal(offline.timers.size, 0);
+  console.log('PASS fatal errors and unavailable Host release session and timers');
+
+  const denied = harness({ authorized: false });
+  await denied.api.toggleDictation({});
+  assert.equal(denied.sockets.length, 0);
+  assert.equal(denied.clipboard(), 'original clipboard');
+  const late = harness();
+  await late.api.toggleDictation({});
+  const sendGate = deferred();
+  late.setSendGate(sendGate);
+  late.audio(new Uint8Array([1, 0]).buffer);
+  await flush();
+  await late.api.cancelDictation();
+  await late.api.toggleDictation({});
+  sendGate.resolve();
+  await flush();
+  assert.equal(late.values.get('dictationSentBytes'), 0, 'old send completion cannot alter new session metrics');
+  await late.api.cancelDictation();
+  console.log('PASS missing authorization and cancelled-session send completion');
+})().catch(error => { console.error(error); process.exitCode = 1; });
