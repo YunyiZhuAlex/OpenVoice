@@ -148,7 +148,7 @@ class AudioCapture {
     let capturer: audio.AudioCapturer | undefined;
     try {
       if (!(await this.hasPermission(context))) {
-        AppStorage.set('microphonePermissionStatus', 'not-requested');
+        AppStorage.set('microphonePermissionStatus', 'not-granted');
         throw new Error('Microphone permission is required. Open the configuration window and enable the microphone.');
       }
       this.ensureNotClosing();

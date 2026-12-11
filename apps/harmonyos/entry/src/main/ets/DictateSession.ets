@@ -5,7 +5,7 @@ import { audioCapture } from './AudioCapture';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from './BuildInfo';
 import { clearOverlayFeedback, hasOverlayFeedback, hideOverlayWindow, refreshOverlayInteraction,
   showOverlayFeedback, showOverlayWindow } from './OverlayState';
-import { hasTextInjectionAuthorization, insertTextToCurrentField, requestTextInjectionAuthorization } from './TextInsertionTest';
+import { hasTextInjectionAuthorization, insertTextToCurrentField, requestTextInjectionAuthorization } from './TextInsertion';
 import { hostRuntime } from './HostRuntime';
 
 interface ListenResult {
@@ -81,7 +81,7 @@ export async function requestDictation(context: common.UIAbilityContext): Promis
       await context.showAbility();
       const allowed = await audioCapture.requestPermission(context);
       if (exiting) { return; }
-      if (allowed && !hasTextInjectionAuthorization()) { requestTextInjectionAuthorization(); }
+      if (allowed && !hasTextInjectionAuthorization()) { requestTextInjectionAuthorization(stateListener); }
       AppStorage.setOrCreate('clientNotice', allowed ?
         'Complete input injection authorization, then focus your editor and press Alt+Space.' :
         'Microphone access is required. You can retry from Permissions or enable access in system Settings.');
@@ -92,7 +92,7 @@ export async function requestDictation(context: common.UIAbilityContext): Promis
       AppStorage.setOrCreate('clientTab', 4);
       await context.showAbility();
       if (exiting) { return; }
-      requestTextInjectionAuthorization();
+      requestTextInjectionAuthorization(stateListener);
       AppStorage.setOrCreate('clientNotice', 'Approve input injection, then focus your editor and press Alt+Space.');
       stateListener?.();
       return;
@@ -137,7 +137,8 @@ export async function toggleDictation(context: common.UIAbilityContext): Promise
 }
 
 export async function cancelDictation(): Promise<void> {
-  await current?.end('idle', 'Cancelled');
+  if (current) { await current.end('idle', 'Cancelled'); }
+  else if (hasOverlayFeedback()) { clearOverlayFeedback(); await hideOverlayWindow(); }
 }
 
 export async function stopDictation(): Promise<void> {

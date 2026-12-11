@@ -7,9 +7,9 @@ import { window } from '@kit.ArkUI';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
 import { hostRuntime } from '../HostRuntime';
-import { initializeDictation, isDictationActive, requestDictation, setDictationStateListener, shutdownDictation } from '../DictateSession';
+import { initializeDictation, requestDictation, setDictationStateListener, shutdownDictation } from '../DictateSession';
 import { waitForOverlayWindow } from '../OverlayState';
-import { executeTextInsertionTest, initializeTextInsertionTest, isTextInsertionTestActive, refreshTextInjectionAuthorization } from '../TextInsertionTest';
+import { refreshTextInjectionAuthorization } from '../TextInsertion';
 import { trayState } from '../TrayState';
 
 const OVERLAY_WANT: Want = {
@@ -31,19 +31,11 @@ export default class EntryAbility extends UIAbility {
     if (this.destroyed) {
       return;
     }
-    if (!isDictationActive() && isTextInsertionTestActive()) {
-      void executeTextInsertionTest().catch((error: Error) => {
-        hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s text insertion test failed: %{public}s',
-          BUILD_LABEL, JSON.stringify(error));
-      });
-      return;
-    }
     void this.toggleRecording();
   };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onCreate', BUILD_LABEL);
-    initializeTextInsertionTest();
     initializeDictation();
     audioCapture.initialize();
     refreshTextInjectionAuthorization();

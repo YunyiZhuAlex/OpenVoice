@@ -9,7 +9,7 @@ const source = path.resolve(__dirname, '../entry/src/main/ets');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 
-function harness({ connectFails = false, authorized = true, autoReady = true } = {}) {
+function harness({ connectFails = false, authorized = true, autoReady = true, authorizationQuery = 0 } = {}) {
   const values = new Map([['audioCaptureState', 'idle']]);
   const timers = new Map();
   const sockets = [];
@@ -59,7 +59,7 @@ function harness({ connectFails = false, authorized = true, autoReady = true } =
       } }; }
     } },
     'libtextinject.so': { default: {
-      getInjectionStatus() { return { result: 0, status: authorized ? 2 : 0 }; },
+      getInjectionStatus() { return { result: authorizationQuery, status: authorized ? 2 : 0 }; },
       requestInjectionAuthorization(callback) { authorizationCallback = callback; ++authorizationRequests; return 0; },
       injectCtrlV() { pasted.push(clipboard); return 0; }
     } },
@@ -87,15 +87,14 @@ function harness({ connectFails = false, authorized = true, autoReady = true } =
       name => { assert.ok(name in dependencies, name); return dependencies[name]; }, module, module.exports);
     return module.exports;
   }
-  const insertion = load('TextInsertionTest');
-  dependencies['./TextInsertionTest'] = insertion;
+  const insertion = load('TextInsertion');
+  dependencies['./TextInsertion'] = insertion;
   const overlay = load('OverlayState');
   overlay.setOverlayAbility({ async showAbility() { visible = true; }, async hideAbility() { visible = false; } },
     { isWindowShowing: () => visible, async setWindowTouchable(value) { touchable = value; } });
   dependencies['./OverlayState'] = overlay;
   const api = load('DictateSession');
   api.initializeDictation();
-  insertion.initializeTextInsertionTest();
   return { api, insertion, values, sockets, pasted, timers,
     visible: () => visible, touchable: () => touchable,
     async expire(ms) {
@@ -247,7 +246,6 @@ function runtimeHarness() {
   await stopping;
   assert.equal(JSON.parse(socket.sent.at(-1)).type, 'stop');
   assert.ok([...h.timers.values()].some(x => x.ms === 180000));
-  assert.throws(() => h.insertion.armTextInsertionTest('test'), /Finish or cancel/);
   socket.event({ type: 'partial', text: 'not final' });
   socket.event({ type: 'transcript', raw: 'not final' });
   await flush();
@@ -315,6 +313,10 @@ function runtimeHarness() {
   await unapproved.api.toggleDictation({});
   assert.equal(unapproved.sockets.length, 0);
   assert.equal(unapproved.clipboard(), 'original clipboard');
+  const queryFailed = harness({ authorizationQuery: 1 });
+  await assert.rejects(queryFailed.insertion.insertTextToCurrentField('not pasted'), /not authorized/);
+  assert.equal(queryFailed.clipboard(), 'original clipboard');
+  assert.equal(queryFailed.values.get('inputInjectionStatus'), 'query-failed');
   const late = harness();
   await late.api.toggleDictation({});
   const sendGate = deferred();
@@ -348,5 +350,11 @@ function runtimeHarness() {
   await feedback.api.toggleDictation({});
   assert.equal(feedback.values.get('overlayFeedbackKind'), '', 'new capture clears old feedback');
   await feedback.api.cancelDictation();
+  await feedback.api.toggleDictation({});
+  feedback.sockets.at(-1).event(final(1, 'exit while feedback is visible'));
+  feedback.sockets.at(-1).event({ type: 'done' }); await flush(); await flush();
+  await feedback.api.shutdownDictation();
+  assert.equal(feedback.visible(), false);
+  assert.equal(feedback.timers.size, 0, 'Quit cleans feedback after the session has completed');
   console.log('PASS result/error feedback expiry, listening-only Stop and cancellation cleanup');
 })().catch(error => { console.error(error); process.exitCode = 1; });

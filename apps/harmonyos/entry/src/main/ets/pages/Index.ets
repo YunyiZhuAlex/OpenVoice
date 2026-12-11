@@ -4,7 +4,8 @@ import { audioCapture } from '../AudioCapture';
 import { HostRuntimePanel } from '../HostRuntimePanel';
 import { DiagnosticsPanel } from '../DiagnosticsPanel';
 import { cancelDictation, requestDictation } from '../DictateSession';
-import { requestTextInjectionAuthorization } from '../TextInsertionTest';
+import { requestTextInjectionAuthorization } from '../TextInsertion';
+import { trayState } from '../TrayState';
 
 @Entry
 @Component
@@ -13,7 +14,7 @@ struct Index {
   @StorageLink('clientNotice') notice: string = '';
   @StorageLink('hostMessage') hostMessage: string = 'Preparing local Host…';
   @StorageLink('dictationState') phase: string = 'idle';
-  @StorageLink('microphonePermissionStatus') microphone: string = 'not-requested';
+  @StorageLink('microphonePermissionStatus') microphone: string = 'unknown';
   @StorageLink('hotkeyStatus') hotkey: string = 'Registering Alt+Space…';
   @StorageLink('inputInjectionStatus') injection: string = 'unknown';
   @State diagnostics: boolean = false;
@@ -33,10 +34,12 @@ struct Index {
 
   private async microphoneAccess(): Promise<void> {
     await audioCapture.requestPermission(this.context());
+    trayState.refresh(this.context());
   }
 
   private injectionAccess(): void {
-    requestTextInjectionAuthorization();
+    try { requestTextInjectionAuthorization(() => trayState.refresh(this.context())); }
+    catch (error) { this.notice = String(error); }
   }
 
   @Builder private unavailable(title: string, detail: string) {
@@ -61,7 +64,7 @@ struct Index {
         this.section('Transcribe', 'Speech cleanup is enabled. Final text is pasted at the current caret and replaces the clipboard contents.')
         this.section('Agent', 'Selected-text editing and voice answers are not available yet.')
         this.section('Translation', 'Translation and target-language settings are not available yet.')
-        this.section('Pause Detection', 'A 512 ms pause ends a sentence. Pause configuration is not available yet.')
+        this.section('Pause Detection', 'A 512 ms pause ends a sentence; 8 seconds without speech stops recording. Pause configuration is not available yet.')
         Divider()
         HostRuntimePanel()
         Divider()

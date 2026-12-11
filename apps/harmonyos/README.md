@@ -6,7 +6,6 @@ Audio streams to the automatically started local Python Host over its existing
 `/v1/listen` WebSocket. Native CPU VAD, ASR and optional LLM cleanup produce
 final text, which is pasted using the system clipboard and user-authorized
 NDK Ctrl+V injection. Translate, Agent, Models and History are not implemented.
-The fixed-text insertion test remains independent of audio and Host.
 
 The native WebSocket disables the system proxy and enables API 26's
 `supportOriginPort` so its Origin includes port 8765 and satisfies the existing
@@ -36,34 +35,29 @@ Future tray modes open an unavailable notice; they never start a session.
    to the Host. Capture starts alongside connection setup; up to five seconds
    of PCM waits in the existing bounded send queue until session readiness.
    A stalled queue fails explicitly rather than dropping speech. Wait for
-   **Recording** before speaking. Partials are previewed; each non-empty final
+   **Listening** before speaking. Partials are previewed; each non-empty final
    is pasted once at the current caret. Keep the intended editor focused.
-5. Press again to stop capture and send the remaining audio before `stop`.
+5. Press again or click the overlay Stop button to stop capture and send the
+   remaining audio before `stop`.
    Eight seconds without speech also stops capture normally: speech start
    pauses that timer, and sentence end/dropped speech restarts it. Stop waits
    for final results; Cancel discards them. Global bare Escape is not registered.
    The overlay shows processing until `done`; cold CPU cleanup can take tens
    of seconds. Finishing tolerates 180 seconds without protocol progress.
    Further hotkeys during finishing do not start another session. Use
-   **Cancel Dictate** in the configuration window to discard pending results;
+   **Cancel** in the configuration window to discard pending results;
    text already pasted is not withdrawn.
 6. Use the tray's system **Exit** item to exit the application.
 
-For the text insertion check, grant input injection from the configuration
-window, arm the Unicode sample, then focus a text field in another app and
-press **left Alt + Space**. While a sample is armed, the hotkey pastes it
-instead of toggling audio capture. Stop recording before arming a test. The
-operation replaces the current system clipboard contents and leaves the
-inserted text there. Clipboard backup and restore are not implemented;
-READ_PASTEBOARD requires additional platform
-authorization and is deferred. If input injection is not authorized when the
-operation starts, the clipboard is left unchanged. An unexpected injection
-service failure after authorization may occur after the clipboard was
-updated, and cannot be rolled back without read access.
+Text insertion replaces the system clipboard and leaves the inserted text
+there. Clipboard backup and restore are not implemented; READ_PASTEBOARD
+requires additional platform authorization and is deferred. If injection is
+not authorized, the clipboard is unchanged. A service failure after writing
+may leave the clipboard updated without pasting.
 
 `insertTextToCurrentField(text)` accepts a non-empty Unicode string directly;
-it does not require arming the test. It checks current injection authorization,
-writes local-device plain text, and sends Ctrl+V to the focused app. Completion
+it checks current injection authorization, writes local-device plain text,
+and sends Ctrl+V to the focused app. Completion
 means the injection API accepted the key events, not that the target editor
 confirmed insertion. Callers must keep focus on the intended editor. A session
 may pass a cancellation guard, checked before writing and again before Ctrl+V.
@@ -79,14 +73,15 @@ Stop button; other states pass through mouse input. Partials are previewed,
 successful insertion is shown for two seconds and errors for four seconds.
 A sentence error does not terminate recording. New sessions and cancellation
 clear pending feedback. Clickable Stop must be checked for focus retention on
-the target device. Hotkey repeat
-events are disabled; conflicts are logged without choosing a different key.
+the target device. Hotkey repeat events are disabled; conflicts are logged
+without choosing a different key.
 
 Capture uses MICROPHONE permission and an AUDIO_RECORDING continuous task
 with KEEP_BACKGROUND_RUNNING and the audioRecording ability mode. The task
 exists only during recording. Audio interruption or task cancellation stops
-capture and displays an error. Bytes and Input Level are capture diagnostics;
-they are not recognition results. No background Service is used.
+capture and displays an error. Bytes, Input Level, current-session transcript
+and protocol events are available under Settings > Diagnostics; they are not
+stored as History. No background Service is used.
 
 The overlay has an opaque background and a fixed size/position on the default
 display. It does not follow display layout changes. Non-focusable main-window
@@ -162,7 +157,7 @@ python .\scripts\prepare-runtime.py verify --hap $signedHap
 
 ## Local CPU Host
 
-The configuration window's **Local CPU Host** panel starts/stops bundled OHOS
+Settings > Host starts/stops bundled OHOS
 CPython 3.12.14. It reuses `host/sessions` and `host/router`, including prompts,
 segmentation, partial/final events and the `/v1/listen` WebSocket contract.
 Two resident, CPU-only llama-server processes listen on loopback ports 8100
@@ -233,7 +228,7 @@ local JSON file. Paths may be absolute or relative to `filesDir/host`. Models
 are external app data, never HAP resources. A missing or invalid model fails
 startup rather than downloading or choosing a substitute.
 
-**Start local Host** optionally runs fixed-fixture checks: native VAD/reset,
+**Start / Retry Host** optionally runs fixed-fixture checks: native VAD/reset,
 English/Chinese ASR with repeated requests, repeated LLM cleanup and a real
 `/v1/listen` Silero/polish session. **Read runtime logs** shows bounded tails of
 `host.log`, `asr.log`, `llm.log` and `check.json`. A Python PID alone does not
@@ -303,24 +298,30 @@ as a fallback; a signing identity change can prevent replacement.
 
 ## Regression checklist
 
-- Confirm version, tray, configuration close-to-hide and tray restoration.
-- Grant microphone access from the configuration window.
-- Hide configuration, type in another app, and use Alt+Space to start/stop.
-  Confirm Recording, growing Bytes, responsive Input Level and continued
-  capture across app switches. PCM throughput should be about 32,000 bytes/s.
-- Confirm keyboard/IME focus stays in the other app, mouse clicks pass through,
-  and no separate overlay Dock or task-switcher entry appears.
-- Repeat start/stop; check resources are released and the level returns to zero.
-- With local Host running, dictate Chinese/English into another app, stop and
-  wait for final text and `done`. Repeat; verify partials are not pasted and
-  multiple final segments are each inserted once. Cancel during processing and
-  confirm subsequent results are discarded. With Host stopped, confirm a clear
-  connection error and released microphone, then restart Host and retry.
-- Exit during recording and while idle; confirm no window, tray, microphone
-  indicator or application process remains, then relaunch.
-- For text insertion, test with both empty and non-empty clipboards, mixed
-  Chinese/English Unicode and multiline text in at least two apps. Confirm the
-  text is inserted at the current selection/caret, the clipboard retains the
-  inserted text, input injection denial before execution leaves the clipboard
-  unchanged, the current input method is unchanged, and audio capture still
-  works after disarming the test.
+Offline session checks control platform calls; they do not establish native
+permissions, window focus, recording or cross-app insertion behavior. A build
+and valid signature are prerequisites for device acceptance, not substitutes.
+
+- Launch with external models installed. Confirm Preparing / Loading / Ready,
+  both resident workers, manual Stop / Retry and a clear failure for missing
+  models. Closing Settings must retain the tray and Host; Exit must reap them.
+- Check five navigation tabs, disabled future modes and Settings categories.
+  Confirm tray status, Transcribe, Settings and the single system Exit item.
+- Exercise first-use authorization, denial and manual retry. Reopen Settings
+  after changing system permissions; distinguish unavailable access from
+  query errors and hotkey conflicts. Already-granted access needs no prompt.
+- In another app, use left Alt+Space, speak immediately after Listening,
+  stop with the key or overlay button, and wait for final text. Check partials,
+  short result/error feedback, caret position and input-method focus. Other
+  overlay states pass through mouse input and create no Dock/task-switcher item.
+- Remain silent for eight seconds, then test speech followed by silence.
+  Stop must flush audio and retain finals; Cancel must discard pending results.
+  Repeat Chinese/English/mixed input and same-sentence corrections. CPU cleanup
+  may take tens of seconds; finishing allows 180 seconds without progress.
+- Check empty/non-empty clipboards in two editors, selection replacement and
+  Unicode. Clipboard contents become the inserted text. Denial before insertion
+  must leave the clipboard untouched. No clipboard reading/restoration is used.
+- Repeat sessions, cancel while finishing, stop/restart Host and Exit while
+  recording or idle. Confirm no microphone indicator, windows or child processes
+  remain; relaunch and check normal operation. Diagnostics show PCM bytes
+  (about 32,000/s), level, bounded protocol events and current-session text.

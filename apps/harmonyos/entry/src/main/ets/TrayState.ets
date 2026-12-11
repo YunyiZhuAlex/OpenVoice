@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { statusBarManager } from '@kit.DeskTopExtensionKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { LOG_DOMAIN, LOG_TAG } from './BuildInfo';
-import { hasTextInjectionAuthorization } from './TextInsertionTest';
+import { hasTextInjectionAuthorization } from './TextInsertion';
 
 export function trayMenus(): statusBarManager.StatusBarGroupMenu[] {
   const action: statusBarManager.StatusBarMenuAction = { abilityName: 'EntryAbility', moduleName: 'entry', notifyOnly: true };
