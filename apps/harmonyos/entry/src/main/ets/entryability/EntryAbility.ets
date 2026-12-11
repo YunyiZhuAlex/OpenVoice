@@ -7,7 +7,8 @@ import { window } from '@kit.ArkUI';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
 import { hostRuntime } from '../HostRuntime';
-import { hideOverlayWindow, showOverlayWindow, waitForOverlayWindow } from '../OverlayState';
+import { cancelDictation, initializeDictation, isDictationActive, toggleDictation } from '../DictateSession';
+import { waitForOverlayWindow } from '../OverlayState';
 import { executeTextInsertionTest, initializeTextInsertionTest, isTextInsertionTestActive } from '../TextInsertionTest';
 import { trayState } from '../TrayState';
 
@@ -31,7 +32,7 @@ export default class EntryAbility extends UIAbility {
     if (this.destroyed || this.audioTransitioning) {
       return;
     }
-    if (!audioCapture.isRecording && isTextInsertionTestActive()) {
+    if (!isDictationActive() && isTextInsertionTestActive()) {
       void executeTextInsertionTest().catch((error: Error) => {
         hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s text insertion test failed: %{public}s',
           BUILD_LABEL, JSON.stringify(error));
@@ -44,6 +45,7 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onCreate', BUILD_LABEL);
     initializeTextInsertionTest();
+    initializeDictation();
     audioCapture.initialize();
     void audioCapture.refreshPermission(this.context).catch((error: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s microphone permission check failed: %{public}s',
@@ -71,6 +73,7 @@ export default class EntryAbility extends UIAbility {
   onDestroy(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onDestroy', BUILD_LABEL);
     this.destroyed = true;
+    void cancelDictation();
     hostRuntime.stop();
     void audioCapture.shutdown().catch((error: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s audio cleanup on destroy failed: %{public}s',
@@ -191,10 +194,8 @@ export default class EntryAbility extends UIAbility {
     }
     this.audioTransitioning = true;
     try {
-      if (audioCapture.isRecording) {
-        await audioCapture.stop();
-        await hideOverlayWindow();
-        hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s dictation capture stopped', BUILD_LABEL);
+      if (isDictationActive()) {
+        await toggleDictation(this.context);
         return;
       }
 
@@ -209,12 +210,7 @@ export default class EntryAbility extends UIAbility {
         return;
       }
 
-      await showOverlayWindow();
-      if (this.destroyed) {
-        return;
-      }
-      await audioCapture.start(this.context);
-      hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s dictation capture started', BUILD_LABEL);
+      await toggleDictation(this.context);
     } catch (error) {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s dictation toggle failed: %{public}s',
         BUILD_LABEL, JSON.stringify(error));
