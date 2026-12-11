@@ -3,9 +3,13 @@
 Native ArkTS / ArkUI application for **PC/2in1 only**. The current client
 captures 16 kHz, mono, PCM16 little-endian audio through AudioCapturer.
 Audio is processed in memory for capture validation; it is not saved or
-sent to a Host. VAD, ASR, Translate, Agent, Models and History are not
-implemented. A minimal text insertion entry point uses the system clipboard
-and user-authorized NDK Ctrl+V injection; it does not depend on audio or Host.
+sent to a Host. Translate, Agent, Models and History are not implemented.
+A minimal text insertion entry point uses the system clipboard and
+user-authorized NDK Ctrl+V injection; it does not depend on audio or Host.
+
+The configuration window also provides a manually started local CPU Host with
+resident ASR/LLM workers. Live capture is not connected to it in this baseline;
+use the fixed-audio test client below to exercise the Host.
 
 ## Usage and lifecycle
 
@@ -92,6 +96,8 @@ Keep the product bound to the generated default signing scheme.
 The local build-profile.json5 and .sign/ are ignored. Never commit credentials,
 private keys, certificates or signing profiles.
 
+Prepare the CPU runtime first (see below), then build:
+
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -DevEcoHome $env:DEVECO_HOME
 ```
@@ -113,9 +119,114 @@ New-Item -ItemType Directory -Force .\build\verification | Out-Null
 Require exit code 0 and verify-app success. Build success alone does not prove
 the HAP is signed. Keep verification artifacts under ignored build/.
 
+Check the packaged runtime, current Host sources and Python 3.12 syntax:
+
+```powershell
+python .\scripts\prepare-runtime.py verify --hap $signedHap
+```
+
+## Local CPU Host
+
+The configuration window's **Local CPU Host** panel starts/stops bundled OHOS
+CPython 3.12.14. It reuses `host/sessions` and `host/router`, including prompts,
+segmentation, partial/final events and the `/v1/listen` WebSocket contract.
+Two resident, CPU-only llama-server processes listen on loopback ports 8100
+(ASR) and 8101 (LLM); the Host listens on 8765. Use the fixed-audio client
+below to exercise its `/v1/listen` endpoint. No cloud provider or automatic model download is used.
+
+| Stage | Model | Runtime |
+| --- | --- | --- |
+| VAD | Original Silero v5 ONNX, 512-sample steps with 64-sample context | Native ORT 1.27.0 CPU, one recurrent state per session |
+| ASR | Qwen3-ASR-1.7B Q8_0 decoder and Q8_0 audio projector | llama.cpp CPU |
+| Cleanup | Qwen3-4B-Instruct-2507 Q4_K_M | llama.cpp CPU |
+
+`host/harmonyos` owns the platform startup and worker lifetime. ASR uses
+`/v1/audio/transcriptions`; LLM uses `/v1/chat/completions`, including SSE.
+Host partials re-recognize the current segment; they are not incremental model
+decoding. The optional fast ASR route is disabled. One listen session is allowed
+at a time. Use the existing 16 kHz mono PCM16 WAV/PCM contract; ffmpeg, optional
+MCP servers and later-milestone models are not bundled.
+
+For the build, install desktop Python 3.12+ and use the bundled Native SDK.
+`scripts/runtime-inputs.json` pins the CPython/ORT archives, llama.cpp source
+and target wheels by SHA-256. OHOS CPython, NumPy and pydantic-core builds are
+community artifacts, not Huawei-maintained distributions. Windows/manylinux
+native wheels cannot be substituted. Standard-library and package extensions
+are stored in signed native libs; a small import map loads package extensions
+from there. Only Python/data resources are extracted to the app's sandbox.
+
+From this directory, set `$inputDirectory` to an independent local input
+directory outside the repository containing `cpython-3.12.14-ohos.tar.gz`,
+`onnxruntime-ohos-arm64-v8a-1.27.0.zip`, `llama-source.zip` and the fixed
+`speech-en.wav` / `speech-zh.wav` fixtures. The manifest provides the fixed
+llama.cpp commit archive URL and its SHA-256; save it as `llama-source.zip`.
+Keep these inputs independently of experiment sources and generated outputs.
+Do not substitute `master.zip` or another archive with different bytes.
+
+```powershell
+# Once with network access; subsequent packaging is offline.
+python .\scripts\prepare-runtime.py fetch
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-runtime.ps1 -DevEcoHome $env:DEVECO_HOME -InputDirectory $inputDirectory
+```
+
+Build outputs, wheels, native libraries and the generated runtime ZIP are
+ignored. Runtime packaging rejects unresolved native dependencies. The only
+llama.cpp source adaptation is disabling unsupported OHOS thread-affinity
+calls, using the existing no-affinity CPU path. GPU, OpenMP, network downloads,
+Web UI and llama.cpp subprocess tools are disabled.
+
+Keep `nativeLib.debugSymbol.strip` disabled: prebuilt runtime ELF files must
+remain byte-identical through HAP packaging. The verification command checks
+their hashes as well as the packaged Python sources and data.
+
+At first start, `filesDir/host/config.json` selects model paths and eight CPU
+threads. Defaults reuse the existing sandbox files:
+
+- `filesDir/Qwen3-ASR-1.7B-Q8_0.gguf`
+- `filesDir/mmproj-Qwen3-ASR-1.7B-Q8_0.gguf`
+- `filesDir/verified-Qwen3-4B-Instruct-2507-Q4_K_M.gguf`
+
+If files live elsewhere, change `asr`, `encoder`, `llm` and `threads` in that
+local JSON file. Paths may be absolute or relative to `filesDir/host`. Models
+are external app data, never HAP resources. A missing or invalid model fails
+startup rather than downloading or choosing a substitute.
+
+**Start local Host** optionally runs fixed-fixture checks: native VAD/reset,
+English/Chinese ASR with repeated requests, repeated LLM cleanup and a real
+`/v1/listen` Silero/polish session. **Read runtime logs** shows bounded tails of
+`host.log`, `asr.log`, `llm.log` and `check.json`. A Python PID alone does not
+prove readiness or successful inference. These checks exercise bundled samples,
+not live microphone audio. Check status and outputs explicitly on each target.
+
+**Stop Host** terminates workers and reaps children. Tray **Exit** also stops
+the process group. A lifetime pipe requests shutdown if the app process dies.
+No background Service or extra background permission is introduced. After
+deployment, check startup/imports, fixed-fixture results, unchanged model-worker
+PIDs across repeated requests, stop/start and Exit with no child-process residue.
+Then run the Client regression checklist below. Native loading, process groups
+and execution inside the app sandbox require device validation; cross-compilation
+and HAP signature verification do not establish that they work on a device.
+
+For repeated fixed-audio protocol checks from a desktop Python environment
+with httpx and websockets 15+, forward only the selected device's Host port:
+
+```powershell
+& $hdc -t $targetId fport tcp:28765 tcp:8765
+python .\scripts\test-host.py --base-url http://127.0.0.1:28765 --fixtures $inputDirectory --output .\build\host-events.json
+& $hdc -t $targetId fport rm tcp:28765 tcp:8765
+```
+
+Start the Host first and wait for bundled checks to finish before running this
+client. It exercises sequential Chinese/English sessions, real-time partials,
+LLM cleanup and invalid-session errors; it does not connect live microphone
+capture. Keep event reports under ignored build directories.
+
 ## Deployment and logs
 
 Set $targetId to the authorized device returned by HDC:
+
+For wireless debugging, use its current `IP:port` and run `hdc tconn $targetId`
+first. All commands below select the target explicitly.
 
 ```powershell
 $hdc = Join-Path $env:DEVECO_HOME 'sdk\default\openharmony\toolchains\hdc.exe'
@@ -123,7 +234,7 @@ $hdc = Join-Path $env:DEVECO_HOME 'sdk\default\openharmony\toolchains\hdc.exe'
 & $hdc -t $targetId install -r $signedHap
 & $hdc -t $targetId shell "aa start -b dev.openvoice.pc -a BootstrapAbility"
 & $hdc -t $targetId shell "bm dump -n dev.openvoice.pc"
-& $hdc -t $targetId shell "hilog -x -T OpenVoiceV1"
+& $hdc -t $targetId shell "hilog -x -t app -T OpenVoiceV1"
 ```
 
 Always launch BootstrapAbility so the tray is registered first. Require

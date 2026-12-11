@@ -15,4 +15,6 @@ local.properties
 *.pem
 *.pfx
 *.csr
+/entry/libs/
+/entry/src/main/resources/rawfile/host-runtime.zip
 
