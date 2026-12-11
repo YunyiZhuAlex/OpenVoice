@@ -196,6 +196,23 @@ function runtimeHarness() {
   assert.match(full.values.get('dictationError'), /five seconds/);
   console.log('PASS early capture, ordered startup drain/stop, startup cancellation and bounded buffer');
 
+  const silence = harness();
+  await silence.api.toggleDictation({});
+  assert.ok([...silence.timers.values()].some(x => x.ms === 8000));
+  silence.sockets[0].event({ type: 'speech_start' }); await flush();
+  assert.ok(![...silence.timers.values()].some(x => x.ms === 8000), 'speech suspends silence stop');
+  silence.sockets[0].event({ type: 'speech_end' }); await flush();
+  const [silenceId, timeout] = [...silence.timers].find(([, x]) => x.ms === 8000);
+  silence.timers.delete(silenceId); timeout.fn(); await flush();
+  assert.equal(silence.values.get('dictationState'), 'finishing');
+  assert.equal(JSON.parse(silence.sockets[0].sent.at(-1)).type, 'stop');
+  assert.ok([...silence.timers.values()].some(x => x.ms === 180000), 'silence stop preserves finishing timeout');
+  silence.sockets[0].event(final(1, 'final after automatic stop'));
+  silence.sockets[0].event({ type: 'done' }); await flush(); await flush();
+  assert.deepEqual(silence.pasted, ['final after automatic stop']);
+  assert.equal(silence.timers.size, 0);
+  console.log('PASS eight-second silence stop, speech reset and normal final insertion');
+
   const h = harness();
   await h.api.toggleDictation({});
   const socket = h.sockets[0];

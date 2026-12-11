@@ -139,6 +139,10 @@ export async function cancelDictation(): Promise<void> {
   await current?.end('idle', 'Cancelled');
 }
 
+export async function stopDictation(): Promise<void> {
+  await current?.stop();
+}
+
 // One /v1/listen session. Audio and event queues belong to this instance so
 // callbacks from a closed connection cannot act on a subsequent recording.
 class ListenSession {
@@ -150,6 +154,8 @@ class ListenSession {
   private doneReceived: boolean = false;
   private timer: number = -1;
   private connectionTimer: number = -1;
+  private silenceTimer: number = -1;
+  private speechActive: boolean = false;
   private ready: Promise<void> = Promise.resolve();
   private readyResolve: (() => void) | undefined;
   private readyReject: ((error: Error) => void) | undefined;
@@ -243,6 +249,7 @@ class ListenSession {
         (message: string) => { void this.fail(new Error(message)); });
       if (!this.active) { await audioCapture.stop(); return; }
       this.setPhase('recording');
+      this.waitForSpeech();
     } catch (error) {
       await this.fail(error as Error);
     }
@@ -255,6 +262,7 @@ class ListenSession {
     }
     if (!this.active || this.phase !== 'recording') { return; }
     this.setPhase('finishing');
+    this.clearSilenceTimer();
     this.waitForFinish();
     try {
       await audioCapture.stop();
@@ -315,7 +323,9 @@ class ListenSession {
         break;
       case 'speech_end':
       case 'speech_dropped':
+        this.speechActive = false;
         AppStorage.set('dictationPartial', '');
+        this.waitForSpeech();
         break;
       case 'final': {
         const result = event.result;
@@ -345,6 +355,8 @@ class ListenSession {
         await this.end('complete', '');
         break;
       case 'speech_start':
+        this.speechActive = true;
+        this.clearSilenceTimer();
         break;
       default:
         throw new Error('Unsupported Dictate event: ' + event.type);
@@ -373,6 +385,16 @@ class ListenSession {
     if (this.connectionTimer >= 0) { clearTimeout(this.connectionTimer); this.connectionTimer = -1; }
   }
 
+  private waitForSpeech(): void {
+    this.clearSilenceTimer();
+    if (!this.active || this.phase !== 'recording' || this.speechActive) { return; }
+    this.silenceTimer = setTimeout(() => { void this.stop(); }, 8000);
+  }
+
+  private clearSilenceTimer(): void {
+    if (this.silenceTimer >= 0) { clearTimeout(this.silenceTimer); this.silenceTimer = -1; }
+  }
+
   private async fail(error: Error): Promise<void> {
     await this.end('error', error.message ?? String(error));
   }
@@ -382,6 +404,7 @@ class ListenSession {
     this.active = false; // Invalidate queued events and guarded clipboard operations first.
     this.clearTimer();
     this.clearConnectionTimer();
+    this.clearSilenceTimer();
     this.readyReject?.(new Error(message));
     this.readyReject = undefined;
     this.readyResolve = undefined;

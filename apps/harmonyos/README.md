@@ -39,6 +39,9 @@ Future tray modes open an unavailable notice; they never start a session.
    **Recording** before speaking. Partials are previewed; each non-empty final
    is pasted once at the current caret. Keep the intended editor focused.
 5. Press again to stop capture and send the remaining audio before `stop`.
+   Eight seconds without speech also stops capture normally: speech start
+   pauses that timer, and sentence end/dropped speech restarts it. Stop waits
+   for final results; Cancel discards them. Global bare Escape is not registered.
    The overlay shows processing until `done`; cold CPU cleanup can take tens
    of seconds. Finishing tolerates 180 seconds without protocol progress.
    Further hotkeys during finishing do not start another session. Use
