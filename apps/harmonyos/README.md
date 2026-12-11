@@ -14,6 +14,14 @@ Host same-origin check.
 
 ## Usage and lifecycle
 
+The configuration window has Vocabulary, History, Notes & Tools, Model and
+Settings tabs. Settings groups hotkeys, transcription, Agent, translation,
+pause detection, Host, permissions and language. Only existing capabilities
+are enabled; later features show explicit empty states. Diagnostics retain
+capture counters and protocol traces. The tray shows Host/permission status,
+Transcribe, future mode entries and Settings, alongside the system Exit item.
+Future tray modes open an unavailable notice; they never start a session.
+
 1. Launch OpenVoice and select **Enable microphone** in the configuration
    window. Grant access in the system prompt. If denied, enable microphone
    access in system Settings.

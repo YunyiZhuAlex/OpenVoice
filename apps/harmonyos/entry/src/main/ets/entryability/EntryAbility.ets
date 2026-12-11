@@ -7,8 +7,8 @@ import { window } from '@kit.ArkUI';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
 import { hostRuntime } from '../HostRuntime';
-import { cancelDictation, initializeDictation, isDictationActive, toggleDictation } from '../DictateSession';
-import { showOverlayWindow, waitForOverlayWindow } from '../OverlayState';
+import { initializeDictation, isDictationActive, requestDictation, setDictationStateListener, shutdownDictation } from '../DictateSession';
+import { waitForOverlayWindow } from '../OverlayState';
 import { executeTextInsertionTest, initializeTextInsertionTest, isTextInsertionTestActive } from '../TextInsertionTest';
 import { trayState } from '../TrayState';
 
@@ -27,9 +27,8 @@ const GLOBAL_HOTKEY: inputConsumer.HotkeyOptions = {
 export default class EntryAbility extends UIAbility {
   private hotkeyRegistered: boolean = false;
   private destroyed: boolean = false;
-  private audioTransitioning: boolean = false;
   private readonly hotkeyCallback = (): void => {
-    if (this.destroyed || this.audioTransitioning) {
+    if (this.destroyed) {
       return;
     }
     if (!isDictationActive() && isTextInsertionTestActive()) {
@@ -47,6 +46,11 @@ export default class EntryAbility extends UIAbility {
     initializeTextInsertionTest();
     initializeDictation();
     audioCapture.initialize();
+    AppStorage.setOrCreate('clientTab', 4);
+    AppStorage.setOrCreate('clientNotice', '');
+    AppStorage.setOrCreate('hotkeyStatus', 'Registering Alt+Space…');
+    hostRuntime.onStateChange = () => trayState.refresh(this.context);
+    setDictationStateListener(() => trayState.refresh(this.context));
     hostRuntime.initialize(this.context);
     void audioCapture.refreshPermission(this.context).catch((error: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s microphone permission check failed: %{public}s',
@@ -59,9 +63,11 @@ export default class EntryAbility extends UIAbility {
     statusBarManager.on('rightMenuClick', (event) => {
       const menuCode = event.data?.['menuCode'] as string | undefined;
       hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s tray menu clicked: %{public}s', BUILD_LABEL, String(menuCode));
-      if (menuCode === 'settings') {
-        this.showConfiguration('Settings menu');
-      }
+      if (menuCode === 'transcribe') { void this.toggleRecording(); return; }
+      AppStorage.set('clientTab', 4);
+      AppStorage.set('clientNotice', menuCode === 'translate' || menuCode === 'agent' ?
+        'Translate and Agent are not available in this release.' : '');
+      void this.showConfiguration('tray menu');
     });
     this.prepareOverlay();
   }
@@ -74,7 +80,9 @@ export default class EntryAbility extends UIAbility {
   onDestroy(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onDestroy', BUILD_LABEL);
     this.destroyed = true;
-    void cancelDictation();
+    void shutdownDictation();
+    setDictationStateListener(undefined);
+    hostRuntime.onStateChange = undefined;
     hostRuntime.shutdown();
     void audioCapture.shutdown().catch((error: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s audio cleanup on destroy failed: %{public}s',
@@ -174,15 +182,19 @@ export default class EntryAbility extends UIAbility {
         hotkey.preKeys.every((key, index) => key === GLOBAL_HOTKEY.preKeys[index])
       );
       if (occupied) {
+        AppStorage.set('hotkeyStatus', 'Alt+Space conflicts with a system shortcut.');
         hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s Alt+Space is reserved by a system hotkey', BUILD_LABEL);
         return;
       }
 
       inputConsumer.on('hotkeyChange', GLOBAL_HOTKEY, this.hotkeyCallback);
       this.hotkeyRegistered = true;
+      AppStorage.set('hotkeyStatus', 'Alt+Space registered');
+      trayState.refresh(this.context);
       hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s Alt+Space hotkey registered', BUILD_LABEL);
     } catch (error) {
       const details = error as BusinessError;
+      AppStorage.set('hotkeyStatus', 'Hotkey registration failed: ' + (details.message ?? String(error)));
       hilog.error(LOG_DOMAIN, LOG_TAG,
         '%{public}s Overlay/hotkey setup failed code=%{public}d message=%{public}s',
         BUILD_LABEL, details.code ?? -1, details.message ?? String(error));
@@ -190,40 +202,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   private async toggleRecording(): Promise<void> {
-    if (this.audioTransitioning || this.destroyed) {
-      return;
-    }
-    this.audioTransitioning = true;
+    if (this.destroyed) { return; }
     try {
-      if (isDictationActive()) {
-        await toggleDictation(this.context);
-        return;
-      }
-
-      if (!hostRuntime.isReady) {
-        AppStorage.set('dictationState', 'error');
-        AppStorage.set('dictationError', AppStorage.get<string>('hostMessage') ?? 'Local Host is not ready.');
-        await showOverlayWindow();
-        return;
-      }
-
-      const granted = await audioCapture.refreshPermission(this.context);
-      if (this.destroyed) {
-        return;
-      }
-      if (!granted) {
-        AppStorage.set('audioCaptureError',
-          'Enable the microphone from the configuration window before using Alt + Space.');
-        await this.showConfiguration('microphone permission required');
-        return;
-      }
-
-      await toggleDictation(this.context);
+      await requestDictation(this.context);
     } catch (error) {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s dictation toggle failed: %{public}s',
         BUILD_LABEL, JSON.stringify(error));
-    } finally {
-      this.audioTransitioning = false;
     }
   }
 

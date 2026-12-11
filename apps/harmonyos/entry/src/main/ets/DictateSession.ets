@@ -5,6 +5,7 @@ import { audioCapture } from './AudioCapture';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from './BuildInfo';
 import { hideOverlayWindow, showOverlayWindow } from './OverlayState';
 import { hasTextInjectionAuthorization, insertTextToCurrentField } from './TextInsertionTest';
+import { hostRuntime } from './HostRuntime';
 
 interface ListenResult {
   request_id: string;
@@ -53,8 +54,44 @@ interface ListenStart {
 
 let current: ListenSession | undefined;
 let sequence: number = 0;
+let requesting: boolean = false;
+let exiting: boolean = false;
+let stateListener: (() => void) | undefined;
+
+export function setDictationStateListener(listener: (() => void) | undefined): void { stateListener = listener; }
+
+// One entry for hotkey, tray and configuration actions.
+export async function requestDictation(context: common.UIAbilityContext): Promise<void> {
+  if (requesting || exiting) { return; }
+  requesting = true;
+  try {
+    if (current) { await current.stop(); return; }
+    if (!hostRuntime.isReady) {
+      AppStorage.set('dictationState', 'error');
+      AppStorage.set('dictationError', AppStorage.get<string>('hostMessage') ?? 'Local Host is not ready.');
+      stateListener?.();
+      await showOverlayWindow();
+      return;
+    }
+    const granted = await audioCapture.refreshPermission(context);
+    if (exiting) { return; }
+    if (!granted) {
+      AppStorage.setOrCreate('clientTab', 4);
+      AppStorage.setOrCreate('clientNotice', 'Enable microphone access in Permissions before transcribing.');
+      await context.showAbility();
+      return;
+    }
+    await toggleDictation(context);
+  } finally { requesting = false; }
+}
+
+export async function shutdownDictation(): Promise<void> {
+  exiting = true;
+  await cancelDictation();
+}
 
 export function initializeDictation(): void {
+  exiting = false;
   AppStorage.setOrCreate('dictationState', 'idle');
   AppStorage.setOrCreate('dictationError', '');
   AppStorage.setOrCreate('dictationPartial', '');
@@ -297,6 +334,7 @@ class ListenSession {
   private setPhase(phase: string): void {
     this.phase = phase;
     AppStorage.set('dictationState', phase);
+    stateListener?.();
   }
 
   private waitForFinish(): void {

@@ -3,7 +3,7 @@ import { statusBarManager } from '@kit.DeskTopExtensionKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { loadTrayIcons } from '../TrayIcons';
-import { trayState } from '../TrayState';
+import { trayMenus, trayState } from '../TrayState';
 
 const ENTRY_WANT: Want = {
   bundleName: 'dev.openvoice.pc',
@@ -49,11 +49,7 @@ export default class BootstrapAbility extends UIAbility {
         abilityName: ''
       },
       hoverTips: 'OpenVoice',
-      statusBarGroupMenu: [[{
-        title: 'Settings',
-        menuCode: 'settings',
-        menuAction: { abilityName: 'EntryAbility', moduleName: 'entry', notifyOnly: true }
-      }]]
+      statusBarGroupMenu: trayMenus()
     };
 
     await new Promise<void>((resolve, reject) => {

@@ -19,6 +19,7 @@ interface HostHealth { status: string; backends: HostBackends; }
 
 // Lifecycle only. Microphone and text insertion remain independent of the Host.
 class HostRuntime {
+  onStateChange: (() => void) | undefined;
   private preparing: boolean = false;
   private cancelled: boolean = false;
   private context: common.UIAbilityContext | undefined;
@@ -50,6 +51,7 @@ class HostRuntime {
     this.state = state;
     AppStorage.setOrCreate('hostState', state);
     AppStorage.setOrCreate('hostMessage', message);
+    this.onStateChange?.();
   }
 
   private fail(message: string): void {

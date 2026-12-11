@@ -65,6 +65,7 @@ function harness({ connectFails = false, authorized = true } = {}) {
       async stop() { input = undefined; values.set('audioCaptureState', 'idle'); }
     } },
     './BuildInfo': { BUILD_LABEL: 'test', LOG_DOMAIN: 0, LOG_TAG: 'test' },
+    './HostRuntime': { hostRuntime: { isReady: true } },
     './OverlayState': { async showOverlayWindow() {}, async hideOverlayWindow() {} }
   };
   const context = vm.createContext({
