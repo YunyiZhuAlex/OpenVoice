@@ -97,7 +97,73 @@ const final = (utterance, text, request = `request-${utterance}`) => ({
   type: 'final', utterance, result: { request_id: request, text }
 });
 
+// The runtime uses the same bundled compiler; only filesystem/network/native calls are controlled.
+function runtimeHarness() {
+  const values = new Map();
+  const intervals = new Map();
+  let pid = 0, starts = 0, now = 0, healthGate;
+  const deps = {
+    '@kit.AbilityKit': {},
+    '@kit.CoreFileKit': { fileIo: {
+      accessSync() { return true; }, unlinkSync() {}, mkdirSync() {}, rmdirSync() {},
+      openSync() { return { fd: 1 }; }, closeSync() {}, writeSync() {}, OpenMode: {},
+      readTextSync() { return JSON.stringify({ asr: '/asr', encoder: '/encoder', llm: '/llm', threads: 8 }); }
+    } },
+    '@kit.BasicServicesKit': { zlib: { async decompressFile() {} } },
+    '@kit.PerformanceAnalysisKit': { hilog: { error() {} } },
+    './BuildInfo': {},
+    'libhostruntime.so': { default: {
+      hostStatus() { return { pid, exitCode: 1 }; },
+      startHost() { return (pid = ++starts); }, stopHost() { pid = 0; }
+    } },
+    '@kit.NetworkKit': { http: { RequestMethod: { GET: 'GET' }, HttpDataType: { STRING: 0 },
+      createHttp() { return { destroy() {}, async request() {
+        if (healthGate) await healthGate.promise;
+        return { responseCode: 200, result: JSON.stringify({ status: 'ok', backends: { asr: { ok: true }, llm: { ok: true } } }) };
+      } }; }
+    } }
+  };
+  const context = vm.createContext({
+    Date: { now: () => now },
+    AppStorage: { get: key => values.get(key), setOrCreate: (key, value) => values.set(key, value) },
+    setInterval(fn) { intervals.set(1, fn); return 1; }, clearInterval(id) { intervals.delete(id); }
+  });
+  const module = { exports: {} };
+  const js = ts.transpileModule(fs.readFileSync(path.join(source, 'HostRuntime.ets'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 }
+  }).outputText;
+  vm.runInContext(`(function(require, module, exports) { ${js}\n})`, context)(name => deps[name], module, module.exports);
+  const runtime = module.exports.hostRuntime;
+  return { runtime, values, starts: () => starts,
+    initialize() { runtime.initialize({ filesDir: '/files', cacheDir: '/cache',
+      resourceManager: { async getRawFileContent() { return new Uint8Array(1); } } }); },
+    crash() { pid = 0; }, gate(value) { healthGate = value; },
+    async tick(ms = 0) { now += ms; intervals.get(1)?.(); await flush(); await flush(); }
+  };
+}
+
 (async () => {
+  const runtime = runtimeHarness();
+  runtime.initialize(); await flush(); await flush();
+  assert.equal(runtime.values.get('hostState'), 'loading', 'a PID does not establish readiness');
+  await runtime.tick(); assert.equal(runtime.runtime.isReady, true);
+  for (let i = 0; i < 3; ++i) {
+    runtime.crash(); await runtime.tick();
+    if (i < 2) { await runtime.tick(1001); await runtime.tick(); }
+  }
+  assert.equal(runtime.values.get('hostState'), 'failed');
+  assert.equal(runtime.starts(), 3, 'three exits in a minute stop automatic recovery');
+  runtime.runtime.stop(); await runtime.tick(2000);
+  assert.equal(runtime.starts(), 3, 'manual stop never restarts the Host');
+  runtime.runtime.shutdown();
+  const stopped = runtimeHarness();
+  stopped.initialize(); await flush(); await flush();
+  const healthGate = deferred(); stopped.gate(healthGate);
+  await stopped.tick(); stopped.runtime.stop(); healthGate.resolve(); await flush();
+  assert.equal(stopped.runtime.isReady, false, 'late health response cannot revive a stopped Host');
+  stopped.runtime.shutdown();
+  console.log('PASS Host readiness, bounded recovery, manual stop and stale health response');
+
   const h = harness();
   await h.api.toggleDictation({});
   const socket = h.sockets[0];

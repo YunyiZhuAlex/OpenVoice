@@ -2,7 +2,7 @@
 
 Native ArkTS / ArkUI application for **PC/2in1 only**. The current client
 captures 16 kHz, mono, PCM16 little-endian audio through AudioCapturer.
-Audio streams to the manually started local Python Host over its existing
+Audio streams to the automatically started local Python Host over its existing
 `/v1/listen` WebSocket. Native CPU VAD, ASR and optional LLM cleanup produce
 final text, which is pasted using the system clipboard and user-authorized
 NDK Ctrl+V injection. Translate, Agent, Models and History are not implemented.
@@ -17,7 +17,7 @@ Host same-origin check.
 1. Launch OpenVoice and select **Enable microphone** in the configuration
    window. Grant access in the system prompt. If denied, enable microphone
    access in system Settings.
-2. Grant **Request injection access** and start **Local CPU Host** manually.
+2. Grant **Request injection access**. The Local CPU Host starts automatically.
    Wait for model readiness in the runtime logs. Do not arm the fixed-text test
    when testing voice input.
 3. Close the configuration window with X to hide it. Tray left-click or
@@ -148,6 +148,13 @@ segmentation, partial/final events and the `/v1/listen` WebSocket contract.
 Two resident, CPU-only llama-server processes listen on loopback ports 8100
 (ASR) and 8101 (LLM); the Host listens on 8765. The Client streams live PCM to
 its `/v1/listen` endpoint. No cloud provider or automatic model download is used.
+
+At application startup the runtime prepares the payload and loads both models.
+Ready requires a successful `/v1/health` response for ASR and LLM, not just a PID.
+Models remain resident across sessions. Unexpected exits receive at most two
+automatic restarts in a rolling minute; repeated failure requires manual retry.
+Manual Stop and application Quit never request a restart. The configuration
+window can be hidden while the same runtime owner continues monitoring.
 
 | Stage | Model | Runtime |
 | --- | --- | --- |

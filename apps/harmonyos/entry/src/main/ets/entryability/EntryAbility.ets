@@ -8,7 +8,7 @@ import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
 import { hostRuntime } from '../HostRuntime';
 import { cancelDictation, initializeDictation, isDictationActive, toggleDictation } from '../DictateSession';
-import { waitForOverlayWindow } from '../OverlayState';
+import { showOverlayWindow, waitForOverlayWindow } from '../OverlayState';
 import { executeTextInsertionTest, initializeTextInsertionTest, isTextInsertionTestActive } from '../TextInsertionTest';
 import { trayState } from '../TrayState';
 
@@ -47,6 +47,7 @@ export default class EntryAbility extends UIAbility {
     initializeTextInsertionTest();
     initializeDictation();
     audioCapture.initialize();
+    hostRuntime.initialize(this.context);
     void audioCapture.refreshPermission(this.context).catch((error: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s microphone permission check failed: %{public}s',
         BUILD_LABEL, JSON.stringify(error));
@@ -74,7 +75,7 @@ export default class EntryAbility extends UIAbility {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onDestroy', BUILD_LABEL);
     this.destroyed = true;
     void cancelDictation();
-    hostRuntime.stop();
+    hostRuntime.shutdown();
     void audioCapture.shutdown().catch((error: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s audio cleanup on destroy failed: %{public}s',
         BUILD_LABEL, JSON.stringify(error));
@@ -196,6 +197,13 @@ export default class EntryAbility extends UIAbility {
     try {
       if (isDictationActive()) {
         await toggleDictation(this.context);
+        return;
+      }
+
+      if (!hostRuntime.isReady) {
+        AppStorage.set('dictationState', 'error');
+        AppStorage.set('dictationError', AppStorage.get<string>('hostMessage') ?? 'Local Host is not ready.');
+        await showOverlayWindow();
         return;
       }
 
