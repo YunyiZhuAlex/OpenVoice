@@ -24,7 +24,7 @@ class AudioCapture {
   private onFailure: ((message: string) => void) | undefined;
 
   initialize(): void {
-    AppStorage.setOrCreate('microphonePermissionStatus', 'not-requested');
+    AppStorage.setOrCreate('microphonePermissionStatus', 'unknown');
     AppStorage.setOrCreate('audioCaptureState', 'idle');
     AppStorage.setOrCreate('audioCaptureError', '');
     AppStorage.setOrCreate('audioCaptureBytes', 0);
@@ -36,9 +36,14 @@ class AudioCapture {
   }
 
   async refreshPermission(context: common.UIAbilityContext): Promise<boolean> {
-    const granted = await this.hasPermission(context);
-    AppStorage.set('microphonePermissionStatus', granted ? 'granted' : 'not-requested');
-    return granted;
+    try {
+      const granted = await this.hasPermission(context);
+      AppStorage.set('microphonePermissionStatus', granted ? 'granted' : 'not-granted');
+      return granted;
+    } catch (error) {
+      AppStorage.set('microphonePermissionStatus', 'query-failed');
+      throw error as Error;
+    }
   }
 
   async requestPermission(context: common.UIAbilityContext): Promise<boolean> {
@@ -63,7 +68,7 @@ class AudioCapture {
     } catch (error) {
       const details = error as BusinessError;
       const message = `Microphone permission request failed (${details.code ?? -1}): ${details.message ?? String(error)}`;
-      AppStorage.set('microphonePermissionStatus', 'denied');
+      AppStorage.set('microphonePermissionStatus', 'request-failed');
       AppStorage.set('audioCaptureError', message);
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s %{public}s', BUILD_LABEL, message);
       return false;

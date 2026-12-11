@@ -4,7 +4,7 @@ import { audioCapture } from '../AudioCapture';
 import { HostRuntimePanel } from '../HostRuntimePanel';
 import { DiagnosticsPanel } from '../DiagnosticsPanel';
 import { cancelDictation, requestDictation } from '../DictateSession';
-import { hasTextInjectionAuthorization, requestTextInjectionAuthorization } from '../TextInsertionTest';
+import { requestTextInjectionAuthorization } from '../TextInsertionTest';
 
 @Entry
 @Component
@@ -15,7 +15,7 @@ struct Index {
   @StorageLink('dictationState') phase: string = 'idle';
   @StorageLink('microphonePermissionStatus') microphone: string = 'not-requested';
   @StorageLink('hotkeyStatus') hotkey: string = 'Registering Alt+Space…';
-  @State injection: string = 'Check input injection access below.';
+  @StorageLink('inputInjectionStatus') injection: string = 'unknown';
   @State diagnostics: boolean = false;
 
   private context(): common.UIAbilityContext {
@@ -36,9 +36,7 @@ struct Index {
   }
 
   private injectionAccess(): void {
-    if (hasTextInjectionAuthorization()) { this.injection = 'Input injection is authorized.'; return; }
-    const result = requestTextInjectionAuthorization();
-    this.injection = 'Authorization request result: ' + result.toString() + '. Approve the system prompt, then check again.';
+    requestTextInjectionAuthorization();
   }
 
   @Builder private unavailable(title: string, detail: string) {
@@ -72,7 +70,9 @@ struct Index {
           Button('Microphone access').onClick(() => { void this.microphoneAccess(); })
           Button('Input injection access').onClick(() => { this.injectionAccess(); })
         }
-        Text(this.injection).fontSize(13).width('100%')
+        Text('Input injection: ' + this.injection).fontSize(13).width('100%')
+        Text('Denied access can be retried here or enabled in system Settings. Clipboard reading is not requested.')
+          .fontSize(13).width('100%')
         this.section('Language', 'English · language selection is not available yet.')
         Divider()
         Button(this.diagnostics ? 'Hide diagnostics' : 'Show diagnostics')

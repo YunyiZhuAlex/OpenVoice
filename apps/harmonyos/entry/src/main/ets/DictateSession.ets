@@ -4,7 +4,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { audioCapture } from './AudioCapture';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from './BuildInfo';
 import { hideOverlayWindow, showOverlayWindow } from './OverlayState';
-import { hasTextInjectionAuthorization, insertTextToCurrentField } from './TextInsertionTest';
+import { hasTextInjectionAuthorization, insertTextToCurrentField, requestTextInjectionAuthorization } from './TextInsertionTest';
 import { hostRuntime } from './HostRuntime';
 
 interface ListenResult {
@@ -77,8 +77,23 @@ export async function requestDictation(context: common.UIAbilityContext): Promis
     if (exiting) { return; }
     if (!granted) {
       AppStorage.setOrCreate('clientTab', 4);
-      AppStorage.setOrCreate('clientNotice', 'Enable microphone access in Permissions before transcribing.');
       await context.showAbility();
+      const allowed = await audioCapture.requestPermission(context);
+      if (exiting) { return; }
+      if (allowed && !hasTextInjectionAuthorization()) { requestTextInjectionAuthorization(); }
+      AppStorage.setOrCreate('clientNotice', allowed ?
+        'Complete input injection authorization, then focus your editor and press Alt+Space.' :
+        'Microphone access is required. You can retry from Permissions or enable access in system Settings.');
+      stateListener?.();
+      return;
+    }
+    if (!hasTextInjectionAuthorization()) {
+      AppStorage.setOrCreate('clientTab', 4);
+      await context.showAbility();
+      if (exiting) { return; }
+      requestTextInjectionAuthorization();
+      AppStorage.setOrCreate('clientNotice', 'Approve input injection, then focus your editor and press Alt+Space.');
+      stateListener?.();
       return;
     }
     await toggleDictation(context);

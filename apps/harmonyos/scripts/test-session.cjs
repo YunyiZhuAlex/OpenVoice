@@ -19,6 +19,7 @@ function harness({ connectFails = false, authorized = true } = {}) {
   let clipboardGate;
   let clipboard = 'original clipboard';
   let nextTimer = 0;
+  let authorizationCallback, authorizationRequests = 0;
   class Socket {
     callbacks = new Map();
     sent = [];
@@ -58,6 +59,7 @@ function harness({ connectFails = false, authorized = true } = {}) {
     } },
     'libtextinject.so': { default: {
       getInjectionStatus() { return { result: 0, status: authorized ? 2 : 0 }; },
+      requestInjectionAuthorization(callback) { authorizationCallback = callback; ++authorizationRequests; return 0; },
       injectCtrlV() { pasted.push(clipboard); return 0; }
     } },
     './AudioCapture': { audioCapture: {
@@ -71,7 +73,7 @@ function harness({ connectFails = false, authorized = true } = {}) {
   const context = vm.createContext({
     console, Set, Map, ArrayBuffer, Promise,
     AppStorage: { get: key => values.get(key), set: (key, value) => values.set(key, value),
-      setOrCreate: (key, value) => { if (!values.has(key)) values.set(key, value); } },
+      setOrCreate: (key, value) => values.set(key, value) },
     setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
     clearTimeout(id) { timers.delete(id); }
   });
@@ -90,6 +92,8 @@ function harness({ connectFails = false, authorized = true } = {}) {
   api.initializeDictation();
   insertion.initializeTextInsertionTest();
   return { api, insertion, values, sockets, pasted, timers,
+    authorize() { authorized = true; authorizationCallback(2); },
+    authorizationRequests: () => authorizationRequests,
     audio: data => input(data), setSendGate: gate => { sendGate = gate; },
     setClipboardGate: gate => { clipboardGate = gate; }, clipboard: () => clipboard };
 }
@@ -240,9 +244,17 @@ function runtimeHarness() {
   console.log('PASS fatal errors and unavailable Host release session and timers');
 
   const denied = harness({ authorized: false });
-  await denied.api.toggleDictation({});
-  assert.equal(denied.sockets.length, 0);
-  assert.equal(denied.clipboard(), 'original clipboard');
+  denied.insertion.requestTextInjectionAuthorization();
+  assert.equal(denied.values.get('inputInjectionStatus'), 'requesting');
+  denied.authorize();
+  assert.equal(denied.values.get('inputInjectionStatus'), 'granted');
+  denied.insertion.requestTextInjectionAuthorization();
+  assert.equal(denied.authorizationRequests(), 1, 'an authorized app does not request again');
+  assert.equal(denied.clipboard(), 'original clipboard', 'authorization never writes the clipboard');
+  const unapproved = harness({ authorized: false });
+  await unapproved.api.toggleDictation({});
+  assert.equal(unapproved.sockets.length, 0);
+  assert.equal(unapproved.clipboard(), 'original clipboard');
   const late = harness();
   await late.api.toggleDictation({});
   const sendGate = deferred();

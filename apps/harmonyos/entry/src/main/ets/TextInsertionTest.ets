@@ -13,7 +13,16 @@ export function initializeTextInsertionTest(): void {
 }
 
 export function requestTextInjectionAuthorization(): number {
-  const result = textInput.requestInjectionAuthorization();
+  if (hasTextInjectionAuthorization()) { return 0; }
+  if (AppStorage.get<string>('inputInjectionStatus') === 'requesting') { return 0; }
+  AppStorage.setOrCreate('inputInjectionStatus', 'requesting');
+  const result = textInput.requestInjectionAuthorization((_status: number) => {
+    refreshTextInjectionAuthorization();
+  });
+  if (result !== 0) {
+    refreshTextInjectionAuthorization();
+    AppStorage.setOrCreate('clientNotice', 'Input injection request returned ' + result.toString() + '. Check Permissions.');
+  }
   hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s input injection request result=%{public}d', BUILD_LABEL, result);
   return result;
 }
@@ -25,7 +34,13 @@ export function getTextInjectionStatus(): string {
 
 export function hasTextInjectionAuthorization(): boolean {
   const result = textInput.getInjectionStatus();
+  AppStorage.setOrCreate('inputInjectionStatus', result.result !== 0 ? 'query-failed' :
+    result.status === 2 ? 'granted' : result.status === 1 ? 'requesting' : 'not-granted');
   return result.result === 0 && result.status === 2;
+}
+
+export function refreshTextInjectionAuthorization(): void {
+  hasTextInjectionAuthorization();
 }
 
 export function isTextInsertionTestActive(): boolean {

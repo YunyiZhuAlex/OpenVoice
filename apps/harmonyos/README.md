@@ -22,12 +22,14 @@ capture counters and protocol traces. The tray shows Host/permission status,
 Transcribe, future mode entries and Settings, alongside the system Exit item.
 Future tray modes open an unavailable notice; they never start a session.
 
-1. Launch OpenVoice and select **Enable microphone** in the configuration
-   window. Grant access in the system prompt. If denied, enable microphone
-   access in system Settings.
-2. Grant **Request injection access**. The Local CPU Host starts automatically.
-   Wait for model readiness in the runtime logs. Do not arm the fixed-text test
-   when testing voice input.
+1. Launch OpenVoice. The Local CPU Host starts automatically; wait for Ready.
+2. Use Transcribe or the hotkey to request missing microphone and input
+   injection access through system prompts. The configuration window is shown
+   for authorization. Then refocus your editor and invoke Transcribe again.
+   Settings > Permissions retains manual buttons and live status; foregrounding
+   Settings rechecks access. A denied microphone can also be enabled in system
+   Settings. Injection results arrive through the native authorization callback;
+   hotkey registration errors are shown separately from permissions.
 3. Close the configuration window with X to hide it. Tray left-click or
    right-click **Settings** restores the same window.
 4. Focus an editable field in another app. Press **left Alt + Space** to connect

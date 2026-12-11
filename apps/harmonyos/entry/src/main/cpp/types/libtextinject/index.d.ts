@@ -3,6 +3,6 @@ export interface InjectionStatus {
   status: number;
 }
 
-export const requestInjectionAuthorization: () => number;
+export const requestInjectionAuthorization: (callback: (status: number) => void) => number;
 export const getInjectionStatus: () => InjectionStatus;
 export const injectCtrlV: () => number;

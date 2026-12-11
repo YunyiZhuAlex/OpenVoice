@@ -1,14 +1,32 @@
 #include <chrono>
 #include <cstdint>
+#include <mutex>
 
 #include "multimodalinput/oh_input_manager.h"
 #include "node_api.h"
 
 namespace {
 
+std::mutex authorizationMutex;
+napi_threadsafe_function authorizationCallback = nullptr;
+
+void ClearAuthorizationCallback(void*)
+{
+    std::lock_guard<std::mutex> lock(authorizationMutex);
+    if (authorizationCallback) {
+        napi_release_threadsafe_function(authorizationCallback, napi_tsfn_abort);
+        authorizationCallback = nullptr;
+    }
+}
+
 void OnInjectionAuthorization(Input_InjectionStatus status)
 {
-    (void)status;
+    std::lock_guard<std::mutex> lock(authorizationMutex);
+    if (!authorizationCallback) { return; }
+    auto* value = new int32_t(status);
+    if (napi_call_threadsafe_function(authorizationCallback, value, napi_tsfn_nonblocking) != napi_ok) {
+        delete value;
+    }
 }
 
 napi_value Int32(napi_env env, int32_t value)
@@ -20,7 +38,37 @@ napi_value Int32(napi_env env, int32_t value)
 
 napi_value RequestInjectionAuthorization(napi_env env, napi_callback_info info)
 {
-    (void)info;
+    size_t argc = 1;
+    napi_value callback = nullptr;
+    napi_get_cb_info(env, info, &argc, &callback, nullptr, nullptr);
+    napi_valuetype type = napi_undefined;
+    if (argc != 1 || napi_typeof(env, callback, &type) != napi_ok || type != napi_function) {
+        napi_throw_type_error(env, nullptr, "An authorization callback is required");
+        return nullptr;
+    }
+    ClearAuthorizationCallback(nullptr);
+    napi_value name = nullptr;
+    napi_create_string_utf8(env, "InputInjectionAuthorization", NAPI_AUTO_LENGTH, &name);
+    {
+        std::lock_guard<std::mutex> lock(authorizationMutex);
+        const napi_status result = napi_create_threadsafe_function(env, callback, nullptr, name, 0, 1,
+            nullptr, nullptr, nullptr,
+            [](napi_env callbackEnv, napi_value function, void*, void* data) {
+                auto* status = static_cast<int32_t*>(data);
+                if (callbackEnv && function) {
+                    napi_value value = Int32(callbackEnv, *status);
+                    napi_value receiver = nullptr;
+                    napi_get_undefined(callbackEnv, &receiver);
+                    napi_call_function(callbackEnv, receiver, function, 1, &value, nullptr);
+                }
+                delete status;
+            }, &authorizationCallback);
+        if (result != napi_ok) {
+            napi_throw_error(env, nullptr, "Unable to create input authorization callback");
+            return nullptr;
+        }
+        napi_unref_threadsafe_function(env, authorizationCallback);
+    }
     return Int32(env, OH_Input_RequestInjection(OnInjectionAuthorization));
 }
 
@@ -75,6 +123,7 @@ napi_value InjectCtrlV(napi_env env, napi_callback_info info)
 
 napi_value Initialize(napi_env env, napi_value exports)
 {
+    napi_add_env_cleanup_hook(env, ClearAuthorizationCallback, nullptr);
     const napi_property_descriptor properties[] = {
         { "requestInjectionAuthorization", nullptr, RequestInjectionAuthorization, nullptr, nullptr, nullptr,
           napi_default, nullptr },

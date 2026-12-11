@@ -9,7 +9,7 @@ import { audioCapture } from '../AudioCapture';
 import { hostRuntime } from '../HostRuntime';
 import { initializeDictation, isDictationActive, requestDictation, setDictationStateListener, shutdownDictation } from '../DictateSession';
 import { waitForOverlayWindow } from '../OverlayState';
-import { executeTextInsertionTest, initializeTextInsertionTest, isTextInsertionTestActive } from '../TextInsertionTest';
+import { executeTextInsertionTest, initializeTextInsertionTest, isTextInsertionTestActive, refreshTextInjectionAuthorization } from '../TextInsertionTest';
 import { trayState } from '../TrayState';
 
 const OVERLAY_WANT: Want = {
@@ -46,6 +46,7 @@ export default class EntryAbility extends UIAbility {
     initializeTextInsertionTest();
     initializeDictation();
     audioCapture.initialize();
+    refreshTextInjectionAuthorization();
     AppStorage.setOrCreate('clientTab', 4);
     AppStorage.setOrCreate('clientNotice', '');
     AppStorage.setOrCreate('hotkeyStatus', 'Registering Alt+Space…');
@@ -127,6 +128,12 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s onForeground', BUILD_LABEL);
+    refreshTextInjectionAuthorization();
+    void audioCapture.refreshPermission(this.context).then(() => {
+      if (!this.destroyed) { trayState.refresh(this.context); }
+    }).catch((error: Error) => {
+      hilog.error(LOG_DOMAIN, LOG_TAG, 'Permission refresh failed: %{public}s', String(error));
+    });
   }
 
   onBackground(): void {
