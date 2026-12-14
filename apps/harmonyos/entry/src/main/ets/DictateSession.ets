@@ -8,7 +8,17 @@ import { clearOverlayFeedback, hasOverlayFeedback, hideOverlayWindow, refreshOve
 import { hasTextInjectionAuthorization, insertTextToCurrentField, requestTextInjectionAuthorization } from './TextInsertion';
 import { hostRuntime } from './HostRuntime';
 
+export type VoiceMode = 'transcribe' | 'translate';
+
+export interface Translation {
+  source: string;
+  text: string;
+  language: string;
+}
+
 interface ListenResult {
+  raw?: string;
+  warnings?: string[];
   request_id: string;
   text: string;
 }
@@ -38,6 +48,8 @@ interface ListenOptions {
   mode: string;
   language: string;
   speed: string;
+  output_language?: string;
+  clean_up?: boolean;
 }
 
 interface ListenVad {
@@ -77,12 +89,13 @@ let stateListener: (() => void) | undefined;
 export function setDictationStateListener(listener: (() => void) | undefined): void { stateListener = listener; }
 
 // One entry for hotkey, tray and configuration actions.
-export async function requestDictation(context: common.UIAbilityContext): Promise<void> {
+export async function requestDictation(context: common.UIAbilityContext, mode: VoiceMode = 'transcribe'): Promise<void> {
   if (requesting || exiting) { return; }
   requesting = true;
   cancelled = false;
   try {
-    if (current) { await current.stop(); return; }
+    if (current) { if (current.mode === mode) { await current.stop(); } return; }
+    AppStorage.set('voiceMode', mode);
     if (!hostRuntime.isReady) {
       AppStorage.set('dictationState', 'error');
       AppStorage.set('dictationError', AppStorage.get<string>('hostMessage') ?? 'Local Host is not ready.');
@@ -122,7 +135,7 @@ export async function requestDictation(context: common.UIAbilityContext): Promis
       return;
     }
     AppStorage.set('clientNotice', '');
-    await toggleDictation(context);
+    await toggleDictation(context, mode);
   } finally {
     permissionRequest = undefined;
     requesting = false;
@@ -140,6 +153,8 @@ export async function shutdownDictation(): Promise<void> {
 
 export function initializeDictation(): void {
   exiting = false;
+  AppStorage.setOrCreate('voiceMode', 'transcribe');
+  AppStorage.setOrCreate<Translation[]>('translations', []);
   AppStorage.setOrCreate('dictationState', 'idle');
   AppStorage.setOrCreate('dictationError', '');
   AppStorage.setOrCreate('dictationPartial', '');
@@ -152,9 +167,9 @@ export function isDictationActive(): boolean {
   return current !== undefined;
 }
 
-export async function toggleDictation(context: common.UIAbilityContext): Promise<void> {
+export async function toggleDictation(context: common.UIAbilityContext, mode: VoiceMode = 'transcribe'): Promise<void> {
   if (current) {
-    await current.stop();
+    if (current.mode === mode) { await current.stop(); }
     return;
   }
   if (!hasTextInjectionAuthorization()) {
@@ -163,7 +178,7 @@ export async function toggleDictation(context: common.UIAbilityContext): Promise
     await showOverlayFeedback('error', 'Approve input injection in Settings before transcribing.');
     return;
   }
-  const session = new ListenSession(context);
+  const session = new ListenSession(context, mode);
   current = session;
   await session.start();
 }
@@ -205,7 +220,13 @@ class ListenSession {
   private readonly failedUtterances: Set<number> = new Set<number>();
   private readonly trace: string[] = [];
 
-  constructor(context: common.UIAbilityContext) { this.context = context; }
+  readonly mode: VoiceMode;
+  private readonly language: string = AppStorage.get<string>('targetLanguage') ?? 'en';
+
+  constructor(context: common.UIAbilityContext, mode: VoiceMode) {
+    this.context = context;
+    this.mode = mode;
+  }
 
   async start(): Promise<void> {
     clearOverlayFeedback();
@@ -233,6 +254,11 @@ class ListenSession {
           options: { mode: 'polish', language: 'auto', speed: 'accurate' },
           vad: { model: 'silero', end_silence_ms: 512, partials: true }
         };
+        if (this.mode === 'translate') {
+          start.options.mode = 'translate';
+          start.options.output_language = this.language;
+          start.options.clean_up = true;
+        }
         void this.socket.send(JSON.stringify(start)).then((sent: boolean) => {
           if (!sent) { void this.fail(new Error('Unable to initialize local Host session')); }
         }).catch((error: Error) => { void this.fail(error); });
@@ -373,6 +399,19 @@ class ListenSession {
         this.requests.add(result.request_id);
         this.utterances.add(event.utterance);
         const text = result.text.trim();
+        if (this.mode === 'translate') {
+          const source = result.raw?.trim() ?? '';
+          const failed = result.warnings?.includes('translate_failed') || !text;
+          if (source) {
+            const rows = AppStorage.get<Translation[]>('translations') ?? [];
+            const row: Translation = { source, text: failed ? '' : text, language: this.language };
+            AppStorage.set('translations', rows.concat(row).slice(-200));
+          }
+          if (failed) {
+            if (source) { await showOverlayFeedback('error', 'Translation failed. Nothing pasted: ' + source); }
+            break;
+          }
+        }
         if (text.length === 0) { break; }
         const previous = AppStorage.get<string>('dictationTranscript') ?? '';
         AppStorage.set('dictationTranscript', previous.length > 0 ? previous + '\n' + text : text);
