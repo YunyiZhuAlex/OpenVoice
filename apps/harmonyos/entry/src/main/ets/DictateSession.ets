@@ -354,6 +354,7 @@ class ListenSession {
         if (this.mode === 'translate') {
           start.options.mode = 'translate';
           start.options.output_language = this.language;
+          this.log('translate output_language=' + this.language);
           start.options.clean_up = true;
         } else if (this.mode === 'agent') {
           start.options.mode = 'respond';

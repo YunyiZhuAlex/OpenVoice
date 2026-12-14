@@ -225,7 +225,8 @@ function runtimeHarness() {
       speed: 'accurate', output_language: 'en', clean_up: true });
     await h.api.requestDictation({});
     assert.equal(h.values.get('dictationState'), 'recording');
-    for (const [id, raw, text] of [[1,'??','Hello'],[1,'??','Hello'],[2,'??','??'],[3,'??','Bye']]) {
+    h.values.set('targetLanguage', 'zh');
+    for (const [id, raw, text] of [[1,'你好','Hello'],[1,'你好','Hello'],[2,'失败','失败'],[3,'再见','Bye']]) {
       const f = final(id, text);
       f.result.raw = raw;
       f.result.warnings = id === 2 ? ['translate_failed'] : [];
@@ -237,6 +238,16 @@ function runtimeHarness() {
     await flush();
     assert.deepEqual(h.pasted, ['Hello','Bye']);
     assert.equal(h.values.get('translations')[1].text, '');
+    assert.equal(h.values.get('translations')[0].language, 'en');
+    await h.api.requestDictation({}, 'translate'); await flush();
+    assert.equal(JSON.parse(h.sockets[1].sent[0]).options.output_language, 'zh');
+    await h.api.cancelDictation();
+    const restored = harness();
+    restored.values.set('targetLanguage', 'zh');
+    await restored.api.requestDictation({}, 'translate'); await flush();
+    assert.equal(JSON.parse(restored.sockets[0].sent[0]).options.output_language, 'zh');
+    await restored.api.cancelDictation();
+    console.log('PASS translation language snapshot, next session and first session with restored setting');
     console.log('PASS translation authorization, exclusivity, warnings, dedup and cancellation');
   }
   const runtime = runtimeHarness();

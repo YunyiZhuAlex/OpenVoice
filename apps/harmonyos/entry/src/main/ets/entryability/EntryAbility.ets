@@ -4,6 +4,7 @@ import { statusBarManager } from '@kit.DeskTopExtensionKit';
 import { inputConsumer, KeyCode } from '@kit.InputKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { preferences } from '@kit.ArkData';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
 import { hostRuntime } from '../HostRuntime';
@@ -39,7 +40,8 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onCreate', BUILD_LABEL);
     PersistentStorage.persistProp('insertMode', 'asYouSpeak');
-    PersistentStorage.persistProp('targetLanguage', 'en');
+    const settings = preferences.getPreferencesSync(this.context, { name: 'translation' });
+    AppStorage.setOrCreate('targetLanguage', settings.getSync('targetLanguage', 'en') as string);
     initializeDictation();
     audioCapture.initialize();
     refreshTextInjectionAuthorization();

@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
 import { BUILD_LABEL } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
 import { HostRuntimePanel } from '../HostRuntimePanel';
@@ -51,7 +52,7 @@ const CODES: string[] = ['en', 'zh', 'zh-Hant', 'yue', 'ja', 'ko', 'es', 'fr', '
 @Component
 struct Index {
   @StorageLink('insertMode') insertMode: string = 'asYouSpeak';
-  @StorageLink('targetLanguage') target: string = 'en';
+  @StorageProp('targetLanguage') target: string = 'en';
   @StorageLink('voiceMode') mode: string = 'transcribe';
   @StorageLink('clientTab') tab: number = 4;
   @StorageLink('clientNotice') notice: string = '';
@@ -71,6 +72,19 @@ struct Index {
       .enabled(this.phase !== 'finishing' && this.phase !== 'connecting' && this.phase !== 'draft' &&
         (this.phase !== 'recording' || this.mode === mode))
       .onClick(() => { void this.startMode(mode); })
+  }
+
+  private selectLanguage(index: number): void {
+    const language = CODES[index];
+    try {
+      const settings = preferences.getPreferencesSync(this.context(), { name: 'translation' });
+      settings.putSync('targetLanguage', language);
+      settings.flushSync();
+      AppStorage.set('targetLanguage', language);
+      this.notice = '';
+    } catch (error) {
+      this.notice = 'Could not save the translation language: ' + String(error);
+    }
   }
 
   private async startMode(mode: VoiceMode): Promise<void> {
@@ -124,7 +138,7 @@ struct Index {
         this.section('Translation', 'Detect the source language automatically and translate into:')
         Select(LANGUAGES).selected(CODES.indexOf(this.target))
           .value(LANGUAGES[CODES.indexOf(this.target)].value)
-          .onSelect((index: number) => { this.target = CODES[index]; })
+          .onSelect((index: number) => { this.selectLanguage(index); })
         Button('Translate Window').onClick(() => {
           void openTranslate(this.context()).catch((error: Error) => { this.notice = String(error); });
         })
