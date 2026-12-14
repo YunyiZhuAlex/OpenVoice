@@ -1,12 +1,8 @@
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { display, window } from '@kit.ArkUI';
+import { window } from '@kit.ArkUI';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
-import { clearOverlayWindow, failOverlaySetup, setOverlayAbility } from '../OverlayState';
-
-const OVERLAY_WIDTH: number = 640;
-const OVERLAY_HEIGHT: number = 240;
-const OVERLAY_BOTTOM_MARGIN: number = 80;
+import { clearOverlayWindow, failOverlaySetup, layoutOverlay, setOverlayAbility } from '../OverlayState';
 
 export default class OverlayAbility extends UIAbility {
   private overlayWindow: window.Window | undefined;
@@ -32,19 +28,14 @@ export default class OverlayAbility extends UIAbility {
           mainWindow.setWindowDecorVisible(false);
           mainWindow.setWindowTitleButtonVisible(false, false, false);
           mainWindow.setWindowBackgroundColor('#00000000');
-          await mainWindow.resize(OVERLAY_WIDTH, OVERLAY_HEIGHT);
-          const screen = display.getDefaultDisplaySync();
-          const area = await screen.getAvailableArea();
-          await mainWindow.moveWindowTo(
-            Math.floor(area.left + (area.width - OVERLAY_WIDTH) / 2),
-            Math.floor(area.top + area.height - OVERLAY_HEIGHT - OVERLAY_BOTTOM_MARGIN)
-          );
           await mainWindow.setWindowTopmost(true);
           await mainWindow.setWindowFocusable(false);
           await mainWindow.setWindowTouchable(false);
           if (this.stageDestroyed) {
             return;
           }
+          await layoutOverlay(mainWindow);
+          if (this.stageDestroyed) { return; }
           this.overlayWindow = mainWindow;
           setOverlayAbility(this.context, mainWindow);
           hilog.info(LOG_DOMAIN, LOG_TAG,

@@ -23,8 +23,8 @@ Future tray modes open an unavailable notice; they never start a session.
 
 1. Launch OpenVoice. The Local CPU Host starts automatically; wait for Ready.
 2. Use Transcribe or the hotkey to request missing microphone and input
-   injection access through system prompts. The configuration window is shown
-   for authorization. Then refocus your editor and invoke Transcribe again.
+   injection access through system prompts. The client requests access directly
+   without opening Settings. Then refocus your editor and invoke Transcribe again.
    Settings > Permissions retains manual buttons and live status; foregrounding
    Settings rechecks access. A denied microphone can also be enabled in system
    Settings. Injection results arrive through the native authorization callback;
@@ -83,8 +83,9 @@ capture and displays an error. Bytes, Input Level, current-session transcript
 and protocol events are available under Settings > Diagnostics; they are not
 stored as History. No background Service is used.
 
-The overlay has an opaque background and a fixed size/position on the default
-display. It does not follow display layout changes. Non-focusable main-window
+The overlay has an opaque background and a bottom-centered card sized to its content
+on the default display. Live previews use up to six lines and feedback uses four.
+Ellipses affect only the preview, not the inserted text. Non-focusable main-window
 container transparency requires a restricted permission, which this app does
 not request.
 

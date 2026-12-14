@@ -1,7 +1,29 @@
 import { common } from '@kit.AbilityKit';
-import { window } from '@kit.ArkUI';
+import { display, window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { LOG_DOMAIN, LOG_TAG } from './BuildInfo';
+
+let contentHeight = 240;
+
+export async function layoutOverlay(target: window.Window): Promise<void> {
+  const area = await display.getDefaultDisplaySync().getAvailableArea();
+  const width = Math.min(640, area.width);
+  const margin = Math.min(80, Math.floor(area.height / 10));
+  const height = Math.min(contentHeight, area.height - margin);
+  await target.resize(width, height);
+  await target.moveWindowTo(area.left + Math.floor((area.width - width) / 2),
+    area.top + area.height - height - margin);
+}
+
+export function fitOverlay(height: number): void {
+  if (height <= 0 || height === contentHeight) { return; }
+  contentHeight = height;
+  if (overlayWindow) {
+    void layoutOverlay(overlayWindow).catch((error: Error) => {
+      hilog.error(LOG_DOMAIN, LOG_TAG, 'Overlay layout failed: %{public}s', String(error));
+    });
+  }
+}
 
 let overlayWindow: window.Window | undefined;
 let overlayContext: common.UIAbilityContext | undefined;
