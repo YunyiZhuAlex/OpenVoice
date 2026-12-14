@@ -6,13 +6,17 @@ import { hasTextInjectionAuthorization } from './TextInsertion';
 
 export function trayMenus(): statusBarManager.StatusBarGroupMenu[] {
   const action: statusBarManager.StatusBarMenuAction = { abilityName: 'EntryAbility', moduleName: 'entry', notifyOnly: true };
+  // A menu click can deliver a new Want even with notifyOnly. Keep it off the editor-facing configuration window.
+  const transcribe: statusBarManager.StatusBarMenuAction = {
+    abilityName: 'OverlayAbility', moduleName: 'entry', notifyOnly: true
+  };
   const phase = AppStorage.get<string>('dictationState') ?? 'idle';
   const host = AppStorage.get<string>('hostState') ?? 'preparing';
   const permissions = AppStorage.get<string>('microphonePermissionStatus') === 'granted' && hasTextInjectionAuthorization();
   return [
     [{ title: 'Host · ' + host, menuCode: 'host', menuAction: action },
       { title: permissions ? 'Permissions · granted' : 'Permissions · action required', menuCode: 'permissions', menuAction: action }],
-    [{ title: phase === 'recording' ? 'Stop Transcribe · Alt+Space' : 'Transcribe · Alt+Space', menuCode: 'transcribe', menuAction: action },
+    [{ title: phase === 'recording' ? 'Stop Transcribe · Alt+Space' : 'Transcribe · Alt+Space', menuCode: 'transcribe', menuAction: transcribe },
       { title: 'Translate · not available', menuCode: 'translate', menuAction: action },
       { title: 'Agent · not available', menuCode: 'agent', menuAction: action }],
     [{ title: 'Settings', menuCode: 'settings', menuAction: action }]

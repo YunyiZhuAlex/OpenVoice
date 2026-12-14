@@ -62,6 +62,10 @@ export default class OverlayAbility extends UIAbility {
     }
   }
 
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s OverlayAbility onNewWant', BUILD_LABEL);
+  }
+
   onForeground(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s OverlayAbility onForeground', BUILD_LABEL);
   }
