@@ -160,6 +160,31 @@ function runtimeHarness() {
 
 (async () => {
   {
+    const h = harness();
+    h.values.set('insertMode', 'afterConfirm');
+    await h.api.requestDictation({}); await flush();
+    const s = h.sockets[0];
+    ['Hello','world','你好','。'].forEach((text,n) => s.event(final(n+1,text)));
+    s.event({type:'done'}); await flush();
+    assert.equal(h.values.get('draftText'), 'Hello world你好。');
+    assert.equal(h.touchable(), true);
+    await h.api.requestDictation({}, 'agent');
+    assert.equal(h.sockets.length, 1);
+    assert.deepEqual(h.pasted, []);
+    await Promise.all([h.api.requestDictation({}), h.api.confirmDraft()]);
+    assert.deepEqual(h.pasted, ['Hello world你好。']);
+    await h.api.requestDictation({}, 'translate'); await flush();
+    const tr = h.sockets[1];
+    tr.event({type:'final',utterance:1,result:{request_id:'1',raw:'bad',text:'bad',warnings:['translate_failed']}});
+    tr.event({type:'final',utterance:2,result:{request_id:'2',raw:'好',text:'OK'}});
+    tr.event({type:'done'}); await flush();
+    assert.equal(h.values.get('draftText'), 'OK');
+    await h.api.cancelDictation(); await h.api.confirmDraft();
+    assert.deepEqual(h.pasted, ['Hello world你好。']);
+    assert.equal(h.values.get('draftText'), '');
+    console.log('PASS draft joining, mode exclusion, single confirmation, translation warning and discard');
+  }
+  {
     const h = harness({ authorized: false });
     await h.api.requestDictation({}, 'agent'); await flush();
     const s = h.sockets[0];

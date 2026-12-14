@@ -50,6 +50,7 @@ const CODES: string[] = ['en', 'zh', 'zh-Hant', 'yue', 'ja', 'ko', 'es', 'fr', '
 @Entry
 @Component
 struct Index {
+  @StorageLink('insertMode') insertMode: string = 'asYouSpeak';
   @StorageLink('targetLanguage') target: string = 'en';
   @StorageLink('voiceMode') mode: string = 'transcribe';
   @StorageLink('clientTab') tab: number = 4;
@@ -67,7 +68,7 @@ struct Index {
 
   @Builder private modeButton(mode: VoiceMode, label: string) {
     Button(this.phase === 'recording' && this.mode === mode ? 'Stop ' + label : label)
-      .enabled(this.phase !== 'finishing' && this.phase !== 'connecting' &&
+      .enabled(this.phase !== 'finishing' && this.phase !== 'connecting' && this.phase !== 'draft' &&
         (this.phase !== 'recording' || this.mode === mode))
       .onClick(() => { void this.startMode(mode); })
   }
@@ -110,7 +111,12 @@ struct Index {
     Scroll() {
       Column({ space: 24 }) {
         this.section('Hotkeys', this.hotkey)
-        this.section('Transcribe', 'Speech cleanup is enabled. Final text is pasted at the current caret and replaces the clipboard contents.')
+        this.section('Transcribe', 'Speech cleanup is enabled. Inserting text at the current caret replaces the clipboard contents.')
+        Row({ space: 12 }) {
+          Toggle({ type: ToggleType.Switch, isOn: this.insertMode === 'afterConfirm' })
+            .onChange((on: boolean) => { this.insertMode = on ? 'afterConfirm' : 'asYouSpeak'; })
+          Text('Confirm before inserting transcriptions and translations')
+        }
         this.section('Agent', 'Ask by voice. Answers stay in the conversation until you clear it or quit.')
         Button('Agent Window').onClick(() => {
           void openAgent(this.context()).catch((error: Error) => { this.notice = String(error); });
@@ -157,7 +163,7 @@ struct Index {
         this.modeButton('transcribe', 'Transcribe')
         this.modeButton('translate', 'Translate')
         this.modeButton('agent', 'Agent')
-        if (this.phase === 'recording' || this.phase === 'finishing' || this.phase === 'connecting') {
+        if (this.phase === 'draft' || this.phase === 'recording' || this.phase === 'finishing' || this.phase === 'connecting') {
           Button('Cancel').onClick(() => { void cancelDictation(); })
         }
       }.width('100%').padding({ left: 24, right: 24 })

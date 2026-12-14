@@ -44,7 +44,8 @@ export function hasOverlayFeedback(): boolean { return feedbackTimer >= 0; }
 
 export async function refreshOverlayInteraction(): Promise<void> {
   if (!overlayWindow) { return; }
-  await overlayWindow.setWindowTouchable(AppStorage.get<string>('dictationState') === 'recording' &&
+  const phase = AppStorage.get<string>('dictationState');
+  await overlayWindow.setWindowTouchable((phase === 'recording' || phase === 'draft') &&
     (AppStorage.get<string>('overlayFeedbackKind') ?? '') === '');
 }
 
@@ -63,7 +64,7 @@ export async function showOverlayFeedback(kind: string, text: string): Promise<v
   feedbackTimer = setTimeout(() => {
     clearOverlayFeedback();
     const phase = AppStorage.get<string>('dictationState');
-    const operation = phase === 'recording' || phase === 'connecting' || phase === 'finishing' ?
+    const operation = phase === 'recording' || phase === 'connecting' || phase === 'finishing' || phase === 'draft' ?
       refreshOverlayInteraction() : hideOverlayWindow();
     void operation.catch((error: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, 'Overlay feedback cleanup failed: %{public}s', String(error));

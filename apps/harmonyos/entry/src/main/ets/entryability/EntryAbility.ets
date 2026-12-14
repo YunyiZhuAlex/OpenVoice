@@ -38,6 +38,7 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onCreate', BUILD_LABEL);
+    PersistentStorage.persistProp('insertMode', 'asYouSpeak');
     PersistentStorage.persistProp('targetLanguage', 'en');
     initializeDictation();
     audioCapture.initialize();

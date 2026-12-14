@@ -15,7 +15,7 @@ export function trayMenus(): statusBarManager.StatusBarGroupMenu[] {
   const host = AppStorage.get<string>('hostState') ?? 'preparing';
   const title = (key: string, name: string): string => {
     const shortcut = AppStorage.get<string>(key + 'Shortcut');
-    const prefix = mode === key && phase === 'recording' ? 'Stop ' : '';
+    const prefix = mode === key && phase === 'recording' ? 'Stop ' : mode === key && phase === 'draft' ? 'Insert ' : '';
     return prefix + name + (shortcut ? ' · ' + shortcut : '');
   };
   const permissions = AppStorage.get<string>('microphonePermissionStatus') === 'granted' && hasTextInjectionAuthorization();
