@@ -8,7 +8,35 @@ import { clearOverlayFeedback, hasOverlayFeedback, hideOverlayWindow, refreshOve
 import { hasTextInjectionAuthorization, insertTextToCurrentField, requestTextInjectionAuthorization } from './TextInsertion';
 import { hostRuntime } from './HostRuntime';
 
-export type VoiceMode = 'transcribe' | 'translate';
+export type VoiceMode = 'transcribe' | 'translate' | 'agent';
+
+export interface Answer {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+interface Turn {
+  role: string;
+  content: string;
+}
+
+function history(): Turn[] {
+  const turns: Turn[] = [];
+  const answers = AppStorage.get<Answer[]>('answers') ?? [];
+  answers.filter((item: Answer) => item.answer.length > 0).slice(-10).forEach((item: Answer) => {
+    turns.push({ role: 'user', content: Array.from(item.question).slice(0, 8000).join('') });
+    turns.push({ role: 'assistant', content: Array.from(item.answer).slice(0, 8000).join('') });
+  });
+  return turns;
+}
+
+export function clearConversation(): void {
+  AppStorage.set<Answer[]>('answers', []);
+  AppStorage.set('question', '');
+  AppStorage.set('answerPreview', '');
+  current?.resetConversation();
+}
 
 export interface Translation {
   id: string;
@@ -51,6 +79,7 @@ interface ListenOptions {
   speed: string;
   output_language?: string;
   clean_up?: boolean;
+  history?: Turn[];
 }
 
 interface ListenVad {
@@ -97,7 +126,7 @@ export async function requestDictation(context: common.UIAbilityContext, mode: V
   try {
     if (current) { if (current.mode === mode) { await current.stop(); } return; }
     AppStorage.set('voiceMode', mode);
-    if (AppStorage.get<boolean>('TranslateFocused')) {
+    if (mode !== 'agent' && AppStorage.get<boolean>('TranslateFocused')) {
       await showOverlayFeedback('error', 'Focus the destination editor before starting.');
       return;
     }
@@ -121,7 +150,7 @@ export async function requestDictation(context: common.UIAbilityContext, mode: V
         return;
       }
     }
-    if (!hasTextInjectionAuthorization()) {
+    if (mode !== 'agent' && !hasTextInjectionAuthorization()) {
       if (AppStorage.get<string>('inputInjectionStatus') === 'requesting') {
         await showOverlayFeedback('error', 'Finish authorization, then try again.');
         return;
@@ -159,6 +188,10 @@ export async function shutdownDictation(): Promise<void> {
 export function initializeDictation(): void {
   exiting = false;
   AppStorage.setOrCreate('voiceMode', 'transcribe');
+  AppStorage.setOrCreate<Answer[]>('answers', []);
+  AppStorage.setOrCreate('question', '');
+  AppStorage.setOrCreate('answerPreview', '');
+  AppStorage.setOrCreate('resetPending', false);
   AppStorage.setOrCreate<Translation[]>('translations', []);
   AppStorage.setOrCreate('dictationState', 'idle');
   AppStorage.setOrCreate('dictationError', '');
@@ -177,7 +210,7 @@ export async function toggleDictation(context: common.UIAbilityContext, mode: Vo
     if (current.mode === mode) { await current.stop(); }
     return;
   }
-  if (!hasTextInjectionAuthorization()) {
+  if (mode !== 'agent' && !hasTextInjectionAuthorization()) {
     AppStorage.set('dictationState', 'error');
     AppStorage.set('dictationError', 'Approve input injection in the configuration window before Dictate.');
     await showOverlayFeedback('error', 'Approve input injection in Settings before transcribing.');
@@ -263,6 +296,9 @@ class ListenSession {
           start.options.mode = 'translate';
           start.options.output_language = this.language;
           start.options.clean_up = true;
+        } else if (this.mode === 'agent') {
+          start.options.mode = 'respond';
+          start.options.history = history();
         }
         void this.socket.send(JSON.stringify(start)).then((sent: boolean) => {
           if (!sent) { void this.fail(new Error('Unable to initialize local Host session')); }
@@ -323,6 +359,18 @@ class ListenSession {
     }
   }
 
+  resetConversation(): void {
+    if (!this.active || this.mode !== 'agent' || this.phase !== 'recording' ||
+      AppStorage.get<boolean>('resetPending')) { return; }
+    AppStorage.set('resetPending', true);
+    this.audioQueue = this.audioQueue.then(async () => {
+      await this.ready;
+      if (this.active && !(await this.socket.send('{"type":"reset"}'))) {
+        throw new Error('Could not reset the conversation.');
+      }
+    }).catch((error: Error) => this.fail(error));
+  }
+
   async stop(): Promise<void> {
     if (this.phase === 'connecting') {
       await this.end('idle', 'Cancelled');
@@ -375,7 +423,18 @@ class ListenSession {
 
   private async handle(event: ListenEvent): Promise<void> {
     if (!this.active) { return; }
+    if (this.mode === 'agent' && AppStorage.get<boolean>('resetPending') &&
+      ['delta', 'transcript', 'final'].includes(event.type)) { return; }
     switch (event.type) {
+      case 'reset':
+        AppStorage.set('resetPending', false);
+        AppStorage.set('dictationPartial', '');
+        break;
+      case 'delta':
+        if (this.mode === 'agent') {
+          AppStorage.set('answerPreview', (AppStorage.get<string>('answerPreview') ?? '') + (event.text ?? ''));
+        }
+        break;
       case 'ready':
         if (!this.readyResolve) { throw new Error('Duplicate Host ready event'); }
         this.clearConnectionTimer();
@@ -387,6 +446,7 @@ class ListenSession {
         if (this.phase === 'recording') { AppStorage.set('dictationPartial', event.text ?? ''); }
         break;
       case 'transcript':
+        if (this.mode === 'agent') { AppStorage.set('question', event.raw ?? ''); }
         AppStorage.set('dictationPartial', event.raw ?? '');
         break;
       case 'speech_end':
@@ -404,6 +464,20 @@ class ListenSession {
         this.requests.add(result.request_id);
         this.utterances.add(event.utterance);
         const text = result.text.trim();
+        if (this.mode === 'agent') {
+          const question = result.raw?.trim() ?? '';
+          const answer = result.warnings?.includes('respond_failed') ? '' : text;
+          AppStorage.set('question', '');
+          AppStorage.set('answerPreview', '');
+          AppStorage.set('dictationPartial', '');
+          if (question) {
+            const rows = AppStorage.get<Answer[]>('answers') ?? [];
+            const row: Answer = { id: result.request_id, question, answer };
+            AppStorage.set('answers', rows.concat(row));
+            if (!answer) { await showOverlayFeedback('error', 'No answer returned.'); }
+          }
+          break;
+        }
         if (this.mode === 'translate') {
           const source = result.raw?.trim() ?? '';
           const failed = result.warnings?.includes('translate_failed') || !text;
@@ -433,6 +507,10 @@ class ListenSession {
         break;
       }
       case 'error':
+        if (this.mode === 'agent') {
+          AppStorage.set('answerPreview', '');
+          AppStorage.set('question', '');
+        }
         AppStorage.set('dictationError', event.error?.message ?? 'Host utterance failed');
         await showOverlayFeedback('error', event.error?.message ?? 'This sentence could not be transcribed.');
         break;
@@ -511,6 +589,11 @@ class ListenSession {
       state = 'error';
       message = 'Session cleanup failed: ' + String(error);
     } finally {
+      if (this.mode === 'agent') {
+        AppStorage.set('resetPending', false);
+        AppStorage.set('answerPreview', '');
+        AppStorage.set('question', '');
+      }
       this.setPhase(state);
       AppStorage.set('dictationError', message);
       AppStorage.set('dictationPartial', '');
