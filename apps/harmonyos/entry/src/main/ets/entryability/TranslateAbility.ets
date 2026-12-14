@@ -1,9 +1,10 @@
 import { common, contextConstant, UIAbility } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 
-export function openTranslate(context: common.UIAbilityContext): Promise<void> {
-  return context.startAbility({ bundleName: 'dev.openvoice.pc', moduleName: 'entry', abilityName: 'TranslateAbility' },
-    { processMode: contextConstant.ProcessMode.ATTACH_TO_STATUS_BAR_ITEM });
+export async function openTranslate(context: common.UIAbilityContext): Promise<void> {
+  await context.startAbility({ bundleName: 'dev.openvoice.pc', moduleName: 'entry', abilityName: 'TranslateAbility' },
+    { processMode: contextConstant.ProcessMode.ATTACH_TO_STATUS_BAR_ITEM,
+      startupVisibility: contextConstant.StartupVisibility.STARTUP_SHOW });
 }
 
 export default class TranslateAbility extends UIAbility {
