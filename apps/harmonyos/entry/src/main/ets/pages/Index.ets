@@ -5,6 +5,7 @@ import { HostRuntimePanel } from '../HostRuntimePanel';
 import { DiagnosticsPanel } from '../DiagnosticsPanel';
 import { VoiceMode, cancelDictation, requestDictation } from '../DictateSession';
 import { requestTextInjectionAuthorization } from '../TextInsertion';
+import { openTranslate } from '../entryability/TranslateAbility';
 import { trayState } from '../TrayState';
 
 const LANGUAGES: SelectOption[] = [
@@ -107,6 +108,9 @@ struct Index {
         Select(LANGUAGES).selected(CODES.indexOf(this.target))
           .value(LANGUAGES[CODES.indexOf(this.target)].value)
           .onSelect((index: number) => { this.target = CODES[index]; })
+        Button('Translate Window').onClick(() => {
+          void openTranslate(this.context()).catch((error: Error) => { this.notice = String(error); });
+        })
         this.section('Pause Detection', 'A 512 ms pause ends a sentence; 8 seconds without speech stops recording. Pause configuration is not available yet.')
         Divider()
         HostRuntimePanel()

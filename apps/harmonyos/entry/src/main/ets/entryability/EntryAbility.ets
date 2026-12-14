@@ -10,6 +10,7 @@ import { hostRuntime } from '../HostRuntime';
 import { VoiceMode, initializeDictation, requestDictation, setDictationStateListener, shutdownDictation } from '../DictateSession';
 import { waitForOverlayWindow } from '../OverlayState';
 import { refreshTextInjectionAuthorization } from '../TextInsertion';
+import { openTranslate } from './TranslateAbility';
 import { trayState } from '../TrayState';
 
 const OVERLAY_WANT: Want = {
@@ -57,6 +58,10 @@ export default class EntryAbility extends UIAbility {
     statusBarManager.on('rightMenuClick', (event) => {
       const menuCode = event.data?.['menuCode'] as string | undefined;
       hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s tray menu clicked: %{public}s', BUILD_LABEL, String(menuCode));
+      if (menuCode === 'translations') {
+        void openTranslate(this.context).catch((error: Error) => hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s', String(error)));
+        return;
+      }
       if (menuCode === 'transcribe' || menuCode === 'translate') {
         void this.toggleRecording(menuCode);
         return;

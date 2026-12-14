@@ -11,6 +11,7 @@ import { hostRuntime } from './HostRuntime';
 export type VoiceMode = 'transcribe' | 'translate';
 
 export interface Translation {
+  id: string;
   source: string;
   text: string;
   language: string;
@@ -96,6 +97,10 @@ export async function requestDictation(context: common.UIAbilityContext, mode: V
   try {
     if (current) { if (current.mode === mode) { await current.stop(); } return; }
     AppStorage.set('voiceMode', mode);
+    if (AppStorage.get<boolean>('TranslateFocused')) {
+      await showOverlayFeedback('error', 'Focus the destination editor before starting.');
+      return;
+    }
     if (!hostRuntime.isReady) {
       AppStorage.set('dictationState', 'error');
       AppStorage.set('dictationError', AppStorage.get<string>('hostMessage') ?? 'Local Host is not ready.');
@@ -404,7 +409,7 @@ class ListenSession {
           const failed = result.warnings?.includes('translate_failed') || !text;
           if (source) {
             const rows = AppStorage.get<Translation[]>('translations') ?? [];
-            const row: Translation = { source, text: failed ? '' : text, language: this.language };
+            const row: Translation = { id: result.request_id, source, text: failed ? '' : text, language: this.language };
             AppStorage.set('translations', rows.concat(row).slice(-200));
           }
           if (failed) {
@@ -415,7 +420,7 @@ class ListenSession {
         if (text.length === 0) { break; }
         const previous = AppStorage.get<string>('dictationTranscript') ?? '';
         AppStorage.set('dictationTranscript', previous.length > 0 ? previous + '\n' + text : text);
-        this.insertion = insertTextToCurrentField(text, () => this.active);
+        this.insertion = insertTextToCurrentField(text, () => this.active && !AppStorage.get<boolean>('TranslateFocused'));
         try {
           await this.insertion;
           if (this.active) {
