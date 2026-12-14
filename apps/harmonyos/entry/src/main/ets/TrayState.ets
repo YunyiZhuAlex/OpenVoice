@@ -7,21 +7,26 @@ import { hasTextInjectionAuthorization } from './TextInsertion';
 export function trayMenus(): statusBarManager.StatusBarGroupMenu[] {
   const action: statusBarManager.StatusBarMenuAction = { abilityName: 'EntryAbility', moduleName: 'entry', notifyOnly: true };
   // A menu click can deliver a new Want even with notifyOnly. Keep it off the editor-facing configuration window.
-  const transcribe: statusBarManager.StatusBarMenuAction = {
+  const overlayAction: statusBarManager.StatusBarMenuAction = {
     abilityName: 'OverlayAbility', moduleName: 'entry', notifyOnly: true
   };
   const mode = AppStorage.get<string>('voiceMode');
   const phase = AppStorage.get<string>('dictationState') ?? 'idle';
   const host = AppStorage.get<string>('hostState') ?? 'preparing';
+  const title = (key: string, name: string): string => {
+    const shortcut = AppStorage.get<string>(key + 'Shortcut');
+    const prefix = mode === key && phase === 'recording' ? 'Stop ' : '';
+    return prefix + name + (shortcut ? ' · ' + shortcut : '');
+  };
   const permissions = AppStorage.get<string>('microphonePermissionStatus') === 'granted' && hasTextInjectionAuthorization();
   return [
     [{ title: 'Host · ' + host, menuCode: 'host', menuAction: action },
       { title: permissions ? 'Permissions · granted' : 'Permissions · action required', menuCode: 'permissions', menuAction: action }],
-    [{ title: phase === 'recording' && mode === 'transcribe' ? 'Stop Transcribe · Alt+Space' : 'Transcribe · Alt+Space', menuCode: 'transcribe', menuAction: transcribe },
-      { title: (phase === 'recording' && mode === 'translate' ? 'Stop ' : '') + 'Translate · Alt+Shift+Space', menuCode: 'translate', menuAction: transcribe },
-      { title: (phase === 'recording' && mode === 'agent' ? 'Stop ' : '') + 'Agent · Ctrl+Alt+Space', menuCode: 'agent', menuAction: transcribe }],
-    [{ title: 'Translate Window', menuCode: 'translations', menuAction: transcribe },
-      { title: 'Agent Window', menuCode: 'conversation', menuAction: transcribe },
+    [{ title: title('transcribe', 'Transcribe'), menuCode: 'transcribe', menuAction: overlayAction },
+      { title: title('translate', 'Translate'), menuCode: 'translate', menuAction: overlayAction },
+      { title: title('agent', 'Agent'), menuCode: 'agent', menuAction: overlayAction }],
+    [{ title: 'Translate Window', menuCode: 'translations', menuAction: overlayAction },
+      { title: 'Agent Window', menuCode: 'conversation', menuAction: overlayAction },
       { title: 'Settings', menuCode: 'settings', menuAction: action }]
   ];
 }

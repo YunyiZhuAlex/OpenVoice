@@ -21,7 +21,7 @@ struct OverlayPreview {
           if (this.phase === 'recording' && this.feedback.length === 0) {
             Button('Stop').fontSize(13).onClick(() => { void stopDictation(); })
           } else {
-            Text(this.mode === 'agent' ? 'Ctrl+Alt+Space' : this.mode === 'translate' ? 'Alt+Shift+Space' : 'Alt+Space').fontSize(12).fontColor('#D7DCEC')
+            Text(AppStorage.get<string>(this.mode + 'Shortcut') ?? '').fontSize(12).fontColor('#D7DCEC')
           }
         }.width('100%')
         Text(this.feedback === 'permission' ? 'Permission required' :
@@ -29,7 +29,7 @@ struct OverlayPreview {
           this.phase === 'recording' ? 'Listening' : this.phase === 'finishing' ? 'Finishing' : 'Connecting')
           .fontSize(13).fontColor(this.feedback === 'error' ? '#FFB4AB' : '#D7DCEC').width('100%')
         Text(this.feedback.length > 0 ? this.text : this.partial.length > 0 ? this.partial :
-          this.phase === 'recording' ? 'Speak naturally. Stop with the shortcut or the Stop button.' :
+          this.phase === 'recording' ? 'Speak naturally. Use Stop when finished.' :
           this.phase === 'finishing' ? 'Processing on this PC…' : 'Preparing your session…')
           .fontSize(15).fontColor('#FFFFFF').maxLines(this.feedback.length === 0 || this.feedback === 'permission' ? 6 : 4)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')

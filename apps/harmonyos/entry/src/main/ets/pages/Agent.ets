@@ -49,7 +49,7 @@ struct Agent {
           }
         }, (row: Answer) => row.id)
       }.layoutWeight(1).width('100%')
-      Text('Ctrl+Alt+Space to ask or stop · Latest answers first').fontSize(13)
+      Text('Use Agent from the tray to ask or stop · Latest answers first').fontSize(13)
     }.padding(24).height('100%').width('100%')
   }
 }

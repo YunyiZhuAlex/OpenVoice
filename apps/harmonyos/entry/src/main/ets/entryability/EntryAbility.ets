@@ -44,7 +44,7 @@ export default class EntryAbility extends UIAbility {
     refreshTextInjectionAuthorization();
     AppStorage.setOrCreate('clientTab', 4);
     AppStorage.setOrCreate('clientNotice', '');
-    AppStorage.setOrCreate('hotkeyStatus', 'Registering Alt+Space…');
+    AppStorage.setOrCreate('hotkeyStatus', 'Registering shortcuts…');
     hostRuntime.onStateChange = () => trayState.refresh(this.context);
     setDictationStateListener(() => trayState.refresh(this.context));
     hostRuntime.initialize(this.context);
@@ -196,6 +196,7 @@ export default class EntryAbility extends UIAbility {
       const status: string[] = [];
       shortcuts.forEach((item: Shortcut) => {
         const label = item.mode + ' · ' + item.label;
+        AppStorage.setOrCreate(item.mode + 'Shortcut', '');
         const keys = item.options.preKeys;
         if (systemHotkeys.some((h) => h.finalKey === item.options.finalKey &&
           h.preKeys.length === keys.length && h.preKeys.every((key) => keys.includes(key)))) {
@@ -205,6 +206,7 @@ export default class EntryAbility extends UIAbility {
         try {
           inputConsumer.on('hotkeyChange', item.options, item.callback);
           this.registered.push(item);
+          AppStorage.set(item.mode + 'Shortcut', item.label);
           status.push(label + ' registered');
         } catch (error) {
           status.push(label + ' unavailable: ' + (error as BusinessError).message);

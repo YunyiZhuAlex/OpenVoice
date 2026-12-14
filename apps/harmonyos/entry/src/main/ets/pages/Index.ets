@@ -57,12 +57,19 @@ struct Index {
   @StorageLink('hostMessage') hostMessage: string = 'Preparing local Host…';
   @StorageLink('dictationState') phase: string = 'idle';
   @StorageLink('microphonePermissionStatus') microphone: string = 'unknown';
-  @StorageLink('hotkeyStatus') hotkey: string = 'Registering Alt+Space…';
+  @StorageLink('hotkeyStatus') hotkey: string = 'Registering shortcuts…';
   @StorageLink('inputInjectionStatus') injection: string = 'unknown';
   @State diagnostics: boolean = false;
 
   private context(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
+  }
+
+  @Builder private modeButton(mode: VoiceMode, label: string) {
+    Button(this.phase === 'recording' && this.mode === mode ? 'Stop ' + label : label)
+      .enabled(this.phase !== 'finishing' && this.phase !== 'connecting' &&
+        (this.phase !== 'recording' || this.mode === mode))
+      .onClick(() => { void this.startMode(mode); })
   }
 
   private async startMode(mode: VoiceMode): Promise<void> {
@@ -121,7 +128,7 @@ struct Index {
         Divider()
         this.section('Permissions', 'Microphone: ' + this.microphone)
         Text('Microphone access lets OpenVoice capture your voice for local speech recognition.').fontSize(13)
-        Text('Input injection pastes transcribed text into the active app using Ctrl+V and replaces the clipboard. OpenVoice does not capture or record your screen.').fontSize(13)
+        Text('Input injection pastes transcribed or translated text into the active app using Ctrl+V and replaces the clipboard. OpenVoice does not capture or record your screen.').fontSize(13)
         Row({ space: 12 }) {
           Button('Microphone access').onClick(() => { void this.microphoneAccess(); })
           Button('Input injection access').onClick(() => { this.injectionAccess(); })
@@ -147,15 +154,9 @@ struct Index {
         Text(BUILD_LABEL).fontSize(11).fontColor('#667085')
       }.width('100%').padding({ left: 24, right: 24, top: 20 })
       Row({ space: 12 }) {
-        Button(this.phase === 'recording' && this.mode === 'transcribe' ? 'Stop Transcribe' : 'Transcribe · Alt+Space')
-          .enabled(this.phase !== 'finishing' && this.phase !== 'connecting')
-          .onClick(() => { void this.startMode('transcribe'); })
-        Button(this.phase === 'recording' && this.mode === 'translate' ? 'Stop Translate' : 'Translate · Alt+Shift+Space')
-          .enabled(this.phase !== 'finishing' && this.phase !== 'connecting')
-          .onClick(() => { void this.startMode('translate'); })
-        Button(this.phase === 'recording' && this.mode === 'agent' ? 'Stop Agent' : 'Agent · Ctrl+Alt+Space')
-          .enabled(this.phase !== 'finishing' && this.phase !== 'connecting')
-          .onClick(() => { void this.startMode('agent'); })
+        this.modeButton('transcribe', 'Transcribe')
+        this.modeButton('translate', 'Translate')
+        this.modeButton('agent', 'Agent')
         if (this.phase === 'recording' || this.phase === 'finishing' || this.phase === 'connecting') {
           Button('Cancel').onClick(() => { void cancelDictation(); })
         }

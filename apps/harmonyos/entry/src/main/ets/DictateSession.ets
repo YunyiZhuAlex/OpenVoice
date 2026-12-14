@@ -129,8 +129,12 @@ export async function requestDictation(context: common.UIAbilityContext, mode: V
   requesting = true;
   cancelled = false;
   try {
-    if (current) { if (current.mode === mode) { await current.stop(); } return; }
+    if (current) {
+      if (current.mode === mode) { await current.stop(); }
+      return;
+    }
     AppStorage.set('voiceMode', mode);
+    AppStorage.set('dictationError', '');
     if (mode !== 'agent' && resultWindowFocused()) {
       await showOverlayFeedback('error', 'Focus the destination editor before starting.');
       return;
