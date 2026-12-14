@@ -5,7 +5,8 @@ captures 16 kHz, mono, PCM16 little-endian audio through AudioCapturer.
 Audio streams to the automatically started local Python Host over its existing
 `/v1/listen` WebSocket. Native CPU VAD, ASR and optional LLM cleanup produce
 final text, which is pasted using the system clipboard and user-authorized
-NDK Ctrl+V injection. Translate, Agent, Models and History are not implemented.
+NDK Ctrl+V injection. Voice translation and conversational answers use the same local Host.
+Model management and persistent history are not implemented.
 
 The native WebSocket disables the system proxy and enables API 26's
 `supportOriginPort` so its Origin includes port 8765 and satisfies the existing
@@ -18,8 +19,35 @@ Settings tabs. Settings groups hotkeys, transcription, Agent, translation,
 pause detection, Host, permissions and language. Only existing capabilities
 are enabled; later features show explicit empty states. Diagnostics retain
 capture counters and protocol traces. The tray shows Host/permission status,
-Transcribe, future mode entries and Settings, alongside the system Exit item.
-Future tray modes open an unavailable notice; they never start a session.
+three voice modes, result windows and Settings, alongside the system Exit item.
+Only one voice session runs at a time. Use the same shortcut or tray action
+again to stop. Check Settings for shortcut conflicts. Use left-hand modifiers.
+Global shortcuts toggle recording. Hold to talk is unavailable.
+
+| Mode | Shortcut | Result |
+| --- | --- | --- |
+| Transcribe | Alt+Space | Insert cleaned speech |
+| Translate | Alt+Shift+Space | Insert a translation into the language chosen in Settings (default English) |
+| Agent | Ctrl+Alt+Space | Show an answer without pasting or requesting input injection |
+
+Open **Translate Window** from Settings or the tray to review the latest
+200 source/translation pairs. Opening it is manual to preserve editor focus.
+Failed translations retain the source without pasting it. Edit a source and
+choose **Translate again** to call local POST /v1/translate in the original
+target language. This updates the row without inserting it. Copy is explicit.
+
+Agent opens its conversation window when recording starts. Reopen it via
+**Agent Window**. New sessions use the last ten successful exchanges.
+Clear forgets the conversation and resets an active Agent session. Closing
+either result window retains its contents until Clear or app exit.
+
+Settings defaults to immediate insertion. With **Confirm before inserting**
+enabled, Transcribe and Translate collect successful sentences into a draft.
+After recording finishes, focus the desired editor and use Insert, the
+same shortcut or the corresponding tray action. Insertion targets the
+current caret. OpenVoice cannot verify the original external field.
+Discard drops the draft without copying it. Settle the draft before
+starting another mode.
 
 1. Launch OpenVoice. The Local CPU Host starts automatically; wait for Ready.
 2. Use Transcribe or the hotkey to request missing microphone and input
@@ -36,8 +64,8 @@ Future tray modes open an unavailable notice; they never start a session.
    to the Host. Capture starts alongside connection setup; up to five seconds
    of PCM waits in the existing bounded send queue until session readiness.
    A stalled queue fails explicitly rather than dropping speech. Wait for
-   **Listening** before speaking. Partials are previewed; each non-empty final
-   is pasted once at the current caret. Keep the intended editor focused.
+   **Listening** before speaking. Partials are previewed; by default each non-empty
+   transcription is pasted once at the current caret. Keep the intended editor focused.
 5. Press again or click the overlay Stop button to stop capture and send the
    remaining audio before `stop`.
    Eight seconds without speech also stops capture normally: speech start
@@ -70,7 +98,7 @@ singleton EntryAbility attached to that tray process, then finishes.
 EntryAbility owns microphone capture and starts a hidden singleton
 OverlayAbility in the same process. The overlay is topmost, non-focusable
 and excluded from the Dock and task switcher. Listening exposes a clickable
-Stop button; other states pass through mouse input. Partials are previewed,
+Stop button. Drafts allow Insert and Discard. Other states pass through mouse input. Partials are previewed,
 successful insertion is shown for two seconds and errors for four seconds.
 A sentence error does not terminate recording. New sessions and cancellation
 clear pending feedback. Clickable Stop must be checked for focus retention on
@@ -307,15 +335,19 @@ and valid signature are prerequisites for device acceptance, not substitutes.
 - Launch with external models installed. Confirm Preparing / Loading / Ready,
   both resident workers, manual Stop / Retry and a clear failure for missing
   models. Closing Settings must retain the tray and Host; Exit must reap them.
-- Check five navigation tabs, disabled future modes and Settings categories.
-  Confirm tray status, Transcribe, Settings and the single system Exit item.
+- Check the three shortcuts, tray actions, mode exclusion and Settings.
+  Translate in both directions, reopen the window, edit and translate again.
+  Check that failed translations never paste the source. Test draft
+  confirmation and discard in both insertion modes with a focused editor.
+  Ask Agent a follow-up, clear it and verify the clipboard stays unchanged
+  even without injection access. Check both result windows close on Exit.
 - Exercise first-use authorization, denial and manual retry. Reopen Settings
   after changing system permissions; distinguish unavailable access from
   query errors and hotkey conflicts. Already-granted access needs no prompt.
 - In another app, use left Alt+Space, speak immediately after Listening,
   stop with the key or overlay button, and wait for final text. Check partials,
-  short result/error feedback, caret position and input-method focus. Other
-  overlay states pass through mouse input and create no Dock/task-switcher item.
+  short result/error feedback, caret position and input-method focus. The
+  overlay should create no Dock/task-switcher item.
 - Remain silent for eight seconds, then test speech followed by silence.
   Stop must flush audio and retain finals; Cancel must discard pending results.
   Repeat Chinese/English/mixed input and same-sentence corrections. CPU cleanup
