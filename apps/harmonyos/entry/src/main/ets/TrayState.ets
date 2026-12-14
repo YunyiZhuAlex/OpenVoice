@@ -10,14 +10,15 @@ export function trayMenus(): statusBarManager.StatusBarGroupMenu[] {
   const transcribe: statusBarManager.StatusBarMenuAction = {
     abilityName: 'OverlayAbility', moduleName: 'entry', notifyOnly: true
   };
+  const mode = AppStorage.get<string>('voiceMode');
   const phase = AppStorage.get<string>('dictationState') ?? 'idle';
   const host = AppStorage.get<string>('hostState') ?? 'preparing';
   const permissions = AppStorage.get<string>('microphonePermissionStatus') === 'granted' && hasTextInjectionAuthorization();
   return [
     [{ title: 'Host · ' + host, menuCode: 'host', menuAction: action },
       { title: permissions ? 'Permissions · granted' : 'Permissions · action required', menuCode: 'permissions', menuAction: action }],
-    [{ title: phase === 'recording' ? 'Stop Transcribe · Alt+Space' : 'Transcribe · Alt+Space', menuCode: 'transcribe', menuAction: transcribe },
-      { title: 'Translate · not available', menuCode: 'translate', menuAction: action },
+    [{ title: phase === 'recording' && mode === 'transcribe' ? 'Stop Transcribe · Alt+Space' : 'Transcribe · Alt+Space', menuCode: 'transcribe', menuAction: transcribe },
+      { title: (phase === 'recording' && mode === 'translate' ? 'Stop ' : '') + 'Translate · Alt+Shift+Space', menuCode: 'translate', menuAction: transcribe },
       { title: 'Agent · not available', menuCode: 'agent', menuAction: action }],
     [{ title: 'Settings', menuCode: 'settings', menuAction: action }]
   ];

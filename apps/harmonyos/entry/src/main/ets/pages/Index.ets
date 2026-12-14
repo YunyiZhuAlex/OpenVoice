@@ -3,13 +3,53 @@ import { BUILD_LABEL } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
 import { HostRuntimePanel } from '../HostRuntimePanel';
 import { DiagnosticsPanel } from '../DiagnosticsPanel';
-import { cancelDictation, requestDictation } from '../DictateSession';
+import { VoiceMode, cancelDictation, requestDictation } from '../DictateSession';
 import { requestTextInjectionAuthorization } from '../TextInsertion';
 import { trayState } from '../TrayState';
+
+const LANGUAGES: SelectOption[] = [
+  { value: 'English' },
+  { value: 'Chinese (Simplified)' },
+  { value: 'Chinese (Traditional)' },
+  { value: 'Cantonese' },
+  { value: 'Japanese' },
+  { value: 'Korean' },
+  { value: 'Spanish' },
+  { value: 'French' },
+  { value: 'German' },
+  { value: 'Italian' },
+  { value: 'Portuguese' },
+  { value: 'Dutch' },
+  { value: 'Russian' },
+  { value: 'Polish' },
+  { value: 'Czech' },
+  { value: 'Ukrainian' },
+  { value: 'Turkish' },
+  { value: 'Arabic' },
+  { value: 'Hebrew' },
+  { value: 'Persian' },
+  { value: 'Hindi' },
+  { value: 'Bengali' },
+  { value: 'Marathi' },
+  { value: 'Gujarati' },
+  { value: 'Urdu' },
+  { value: 'Tamil' },
+  { value: 'Telugu' },
+  { value: 'Indonesian' },
+  { value: 'Malay' },
+  { value: 'Vietnamese' },
+  { value: 'Thai' },
+  { value: 'Burmese' },
+  { value: 'Khmer' },
+  { value: 'Tagalog' }
+];
+const CODES: string[] = ['en', 'zh', 'zh-Hant', 'yue', 'ja', 'ko', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'ru', 'pl', 'cs', 'uk', 'tr', 'ar', 'he', 'fa', 'hi', 'bn', 'mr', 'gu', 'ur', 'ta', 'te', 'id', 'ms', 'vi', 'th', 'my', 'km', 'tl'];
 
 @Entry
 @Component
 struct Index {
+  @StorageLink('targetLanguage') target: string = 'en';
+  @StorageLink('voiceMode') mode: string = 'transcribe';
   @StorageLink('clientTab') tab: number = 4;
   @StorageLink('clientNotice') notice: string = '';
   @StorageLink('hostMessage') hostMessage: string = 'Preparing local Host…';
@@ -23,12 +63,12 @@ struct Index {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
   }
 
-  private async transcribe(): Promise<void> {
+  private async startMode(mode: VoiceMode): Promise<void> {
     try {
       if (this.phase === 'idle' || this.phase === 'complete' || this.phase === 'error') {
         await this.context().hideAbility();
       }
-      await requestDictation(this.context());
+      await requestDictation(this.context(), mode);
     } catch (error) { this.notice = String(error); }
   }
 
@@ -63,7 +103,10 @@ struct Index {
         this.section('Hotkeys', this.hotkey)
         this.section('Transcribe', 'Speech cleanup is enabled. Final text is pasted at the current caret and replaces the clipboard contents.')
         this.section('Agent', 'Selected-text editing and voice answers are not available yet.')
-        this.section('Translation', 'Translation and target-language settings are not available yet.')
+        this.section('Translation', 'Detect the source language automatically and translate into:')
+        Select(LANGUAGES).selected(CODES.indexOf(this.target))
+          .value(LANGUAGES[CODES.indexOf(this.target)].value)
+          .onSelect((index: number) => { this.target = CODES[index]; })
         this.section('Pause Detection', 'A 512 ms pause ends a sentence; 8 seconds without speech stops recording. Pause configuration is not available yet.')
         Divider()
         HostRuntimePanel()
@@ -96,10 +139,12 @@ struct Index {
         Text(BUILD_LABEL).fontSize(11).fontColor('#667085')
       }.width('100%').padding({ left: 24, right: 24, top: 20 })
       Row({ space: 12 }) {
-        Button(this.phase === 'recording' ? 'Stop Transcribe' : 'Transcribe · Alt+Space')
+        Button(this.phase === 'recording' && this.mode === 'transcribe' ? 'Stop Transcribe' : 'Transcribe · Alt+Space')
           .enabled(this.phase !== 'finishing' && this.phase !== 'connecting')
-          .onClick(() => { void this.transcribe(); })
-        Button('Translate').enabled(false)
+          .onClick(() => { void this.startMode('transcribe'); })
+        Button(this.phase === 'recording' && this.mode === 'translate' ? 'Stop Translate' : 'Translate · Alt+Shift+Space')
+          .enabled(this.phase !== 'finishing' && this.phase !== 'connecting')
+          .onClick(() => { void this.startMode('translate'); })
         Button('Agent').enabled(false)
         if (this.phase === 'recording' || this.phase === 'finishing' || this.phase === 'connecting') {
           Button('Cancel').onClick(() => { void cancelDictation(); })

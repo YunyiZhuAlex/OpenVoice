@@ -118,7 +118,7 @@ export async function requestDictation(context: common.UIAbilityContext, mode: V
     }
     if (!hasTextInjectionAuthorization()) {
       if (AppStorage.get<string>('inputInjectionStatus') === 'requesting') {
-        await showOverlayFeedback('error', 'Finish authorization, then press Alt+Space.');
+        await showOverlayFeedback('error', 'Finish authorization, then try again.');
         return;
       }
       await showPermissionHint('Allow Ctrl+V to paste speech into your active app. This replaces the clipboard. OpenVoice does not capture or record your screen.');
@@ -131,7 +131,7 @@ export async function requestDictation(context: common.UIAbilityContext, mode: V
       }
     }
     if (!hostRuntime.isReady) {
-      await showOverlayFeedback('error', 'Local Host is not ready. Press Alt+Space when ready.');
+      await showOverlayFeedback('error', 'Local Host is not ready. Try again when ready.');
       return;
     }
     AppStorage.set('clientNotice', '');

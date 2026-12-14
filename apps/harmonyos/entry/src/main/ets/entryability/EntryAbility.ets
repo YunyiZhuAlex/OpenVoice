@@ -7,7 +7,7 @@ import { window } from '@kit.ArkUI';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from '../BuildInfo';
 import { audioCapture } from '../AudioCapture';
 import { hostRuntime } from '../HostRuntime';
-import { initializeDictation, requestDictation, setDictationStateListener, shutdownDictation } from '../DictateSession';
+import { VoiceMode, initializeDictation, requestDictation, setDictationStateListener, shutdownDictation } from '../DictateSession';
 import { waitForOverlayWindow } from '../OverlayState';
 import { refreshTextInjectionAuthorization } from '../TextInsertion';
 import { trayState } from '../TrayState';
@@ -18,24 +18,25 @@ const OVERLAY_WANT: Want = {
   abilityName: 'OverlayAbility'
 };
 
-const GLOBAL_HOTKEY: inputConsumer.HotkeyOptions = {
-  preKeys: [KeyCode.KEYCODE_ALT_LEFT],
-  finalKey: KeyCode.KEYCODE_SPACE,
-  isRepeat: false
-};
+interface Shortcut {
+  mode: VoiceMode;
+  label: string;
+  options: inputConsumer.HotkeyOptions;
+  callback: () => void;
+}
 
 export default class EntryAbility extends UIAbility {
-  private hotkeyRegistered: boolean = false;
+  private registered: Shortcut[] = [];
   private destroyed: boolean = false;
-  private readonly hotkeyCallback = (): void => {
-    if (this.destroyed) {
-      return;
-    }
-    void this.toggleRecording();
-  };
+
+  private shortcut(mode: VoiceMode, label: string, keys: number[]): Shortcut {
+    return { mode, label, options: { preKeys: keys, finalKey: KeyCode.KEYCODE_SPACE, isRepeat: false },
+      callback: () => { void this.toggleRecording(mode); } };
+  }
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onCreate', BUILD_LABEL);
+    PersistentStorage.persistProp('targetLanguage', 'en');
     initializeDictation();
     audioCapture.initialize();
     refreshTextInjectionAuthorization();
@@ -56,12 +57,12 @@ export default class EntryAbility extends UIAbility {
     statusBarManager.on('rightMenuClick', (event) => {
       const menuCode = event.data?.['menuCode'] as string | undefined;
       hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s tray menu clicked: %{public}s', BUILD_LABEL, String(menuCode));
-      if (menuCode === 'transcribe') { void this.toggleRecording(); return; }
-      if (menuCode !== 'host' && menuCode !== 'permissions' && menuCode !== 'settings' &&
-        menuCode !== 'translate' && menuCode !== 'agent') { return; }
+      if (menuCode === 'transcribe' || menuCode === 'translate') {
+        void this.toggleRecording(menuCode);
+        return;
+      }
       AppStorage.set('clientTab', 4);
-      AppStorage.set('clientNotice', menuCode === 'translate' || menuCode === 'agent' ?
-        'Translate and Agent are not available in this release.' : '');
+      AppStorage.set('clientNotice', menuCode === 'agent' ? 'Agent is not available yet.' : '');
       void this.showConfiguration('tray menu');
     });
     this.prepareOverlay();
@@ -85,16 +86,14 @@ export default class EntryAbility extends UIAbility {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s audio cleanup on destroy failed: %{public}s',
         BUILD_LABEL, JSON.stringify(error));
     });
-    if (this.hotkeyRegistered) {
+    this.registered.forEach((shortcut: Shortcut) => {
       try {
-        inputConsumer.off('hotkeyChange', GLOBAL_HOTKEY, this.hotkeyCallback);
-        this.hotkeyRegistered = false;
-        hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s Alt+Space hotkey unregistered', BUILD_LABEL);
+        inputConsumer.off('hotkeyChange', shortcut.options, shortcut.callback);
       } catch (error) {
-        hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s hotkey unregister failed: %{public}s',
-          BUILD_LABEL, JSON.stringify(error));
+        hilog.error(LOG_DOMAIN, LOG_TAG, 'Hotkey unregister failed: %{public}s', String(error));
       }
-    }
+    });
+    this.registered = [];
     statusBarManager.off('statusBarIconClick');
     statusBarManager.off('rightMenuClick');
     trayState.registered = false;
@@ -179,22 +178,29 @@ export default class EntryAbility extends UIAbility {
       if (this.destroyed) {
         return;
       }
-      const occupied = systemHotkeys.some((hotkey) =>
-        hotkey.finalKey === GLOBAL_HOTKEY.finalKey &&
-        hotkey.preKeys.length === GLOBAL_HOTKEY.preKeys.length &&
-        hotkey.preKeys.every((key, index) => key === GLOBAL_HOTKEY.preKeys[index])
-      );
-      if (occupied) {
-        AppStorage.set('hotkeyStatus', 'Alt+Space conflicts with a system shortcut.');
-        hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s Alt+Space is reserved by a system hotkey', BUILD_LABEL);
-        return;
-      }
-
-      inputConsumer.on('hotkeyChange', GLOBAL_HOTKEY, this.hotkeyCallback);
-      this.hotkeyRegistered = true;
-      AppStorage.set('hotkeyStatus', 'Alt+Space registered');
+      const shortcuts: Shortcut[] = [
+        this.shortcut('transcribe', 'Alt+Space', [KeyCode.KEYCODE_ALT_LEFT]),
+        this.shortcut('translate', 'Alt+Shift+Space', [KeyCode.KEYCODE_ALT_LEFT, KeyCode.KEYCODE_SHIFT_LEFT])
+      ];
+      const status: string[] = [];
+      shortcuts.forEach((item: Shortcut) => {
+        const label = item.mode + ' · ' + item.label;
+        const keys = item.options.preKeys;
+        if (systemHotkeys.some((h) => h.finalKey === item.options.finalKey &&
+          h.preKeys.length === keys.length && h.preKeys.every((key) => keys.includes(key)))) {
+          status.push(label + ' conflicts with a system shortcut');
+          return;
+        }
+        try {
+          inputConsumer.on('hotkeyChange', item.options, item.callback);
+          this.registered.push(item);
+          status.push(label + ' registered');
+        } catch (error) {
+          status.push(label + ' unavailable: ' + (error as BusinessError).message);
+        }
+      });
+      AppStorage.set('hotkeyStatus', status.join('\n'));
       trayState.refresh(this.context);
-      hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s Alt+Space hotkey registered', BUILD_LABEL);
     } catch (error) {
       const details = error as BusinessError;
       AppStorage.set('hotkeyStatus', 'Hotkey registration failed: ' + (details.message ?? String(error)));
@@ -204,10 +210,10 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  private async toggleRecording(): Promise<void> {
+  private async toggleRecording(mode: VoiceMode): Promise<void> {
     if (this.destroyed) { return; }
     try {
-      await requestDictation(this.context);
+      await requestDictation(this.context, mode);
     } catch (error) {
       hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s dictation toggle failed: %{public}s',
         BUILD_LABEL, JSON.stringify(error));
