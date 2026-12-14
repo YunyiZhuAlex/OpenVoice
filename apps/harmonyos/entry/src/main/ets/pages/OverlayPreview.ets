@@ -15,13 +15,13 @@ struct OverlayPreview {
       Column({ space: 12 }) {
         Row({ space: 10 }) {
           Image($r('app.media.app_icon')).width(24).height(24)
-          Text(this.mode === 'translate' ? 'OpenVoice · Translate' : 'OpenVoice · Transcribe').fontSize(16).fontWeight(FontWeight.Medium)
+          Text(this.mode === 'agent' ? 'OpenVoice · Agent' : this.mode === 'translate' ? 'OpenVoice · Translate' : 'OpenVoice · Transcribe').fontSize(16).fontWeight(FontWeight.Medium)
             .fontColor('#FFFFFF')
           Blank()
           if (this.phase === 'recording' && this.feedback.length === 0) {
             Button('Stop').fontSize(13).onClick(() => { void stopDictation(); })
           } else {
-            Text(this.mode === 'translate' ? 'Alt+Shift+Space' : 'Alt+Space').fontSize(12).fontColor('#D7DCEC')
+            Text(this.mode === 'agent' ? 'Ctrl+Alt+Space' : this.mode === 'translate' ? 'Alt+Shift+Space' : 'Alt+Space').fontSize(12).fontColor('#D7DCEC')
           }
         }.width('100%')
         Text(this.feedback === 'permission' ? 'Permission required' :

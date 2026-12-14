@@ -5,6 +5,7 @@ import { HostRuntimePanel } from '../HostRuntimePanel';
 import { DiagnosticsPanel } from '../DiagnosticsPanel';
 import { VoiceMode, cancelDictation, requestDictation } from '../DictateSession';
 import { requestTextInjectionAuthorization } from '../TextInsertion';
+import { openAgent } from '../entryability/AgentAbility';
 import { openTranslate } from '../entryability/TranslateAbility';
 import { trayState } from '../TrayState';
 
@@ -103,7 +104,10 @@ struct Index {
       Column({ space: 24 }) {
         this.section('Hotkeys', this.hotkey)
         this.section('Transcribe', 'Speech cleanup is enabled. Final text is pasted at the current caret and replaces the clipboard contents.')
-        this.section('Agent', 'Selected-text editing and voice answers are not available yet.')
+        this.section('Agent', 'Ask by voice. Answers stay in the conversation until you clear it or quit.')
+        Button('Agent Window').onClick(() => {
+          void openAgent(this.context()).catch((error: Error) => { this.notice = String(error); });
+        })
         this.section('Translation', 'Detect the source language automatically and translate into:')
         Select(LANGUAGES).selected(CODES.indexOf(this.target))
           .value(LANGUAGES[CODES.indexOf(this.target)].value)
@@ -149,7 +153,9 @@ struct Index {
         Button(this.phase === 'recording' && this.mode === 'translate' ? 'Stop Translate' : 'Translate · Alt+Shift+Space')
           .enabled(this.phase !== 'finishing' && this.phase !== 'connecting')
           .onClick(() => { void this.startMode('translate'); })
-        Button('Agent').enabled(false)
+        Button(this.phase === 'recording' && this.mode === 'agent' ? 'Stop Agent' : 'Agent · Ctrl+Alt+Space')
+          .enabled(this.phase !== 'finishing' && this.phase !== 'connecting')
+          .onClick(() => { void this.startMode('agent'); })
         if (this.phase === 'recording' || this.phase === 'finishing' || this.phase === 'connecting') {
           Button('Cancel').onClick(() => { void cancelDictation(); })
         }

@@ -63,6 +63,7 @@ function harness({ connectFails = false, authorized = true, autoReady = true, au
       requestInjectionAuthorization(callback) { authorizationCallback = callback; ++authorizationRequests; return 0; },
       injectCtrlV() { pasted.push(clipboard); return 0; }
     } },
+    './entryability/AgentAbility': { async openAgent() {} },
     './AudioCapture': { audioCapture: {
       async refreshPermission() { return true; },
       async start(_context, onPCM) { input = onPCM; values.set('audioCaptureState', 'recording'); },

@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { webSocket } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { openAgent } from './entryability/AgentAbility';
 import { audioCapture } from './AudioCapture';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from './BuildInfo';
 import { clearOverlayFeedback, hasOverlayFeedback, hideOverlayWindow, refreshOverlayInteraction,
@@ -101,6 +102,10 @@ let requesting: boolean = false;
 let permissionRequest: ((granted: boolean) => void) | undefined;
 let cancelled: boolean = false;
 
+function resultWindowFocused(): boolean {
+  return AppStorage.get<boolean>('TranslateFocused') === true || AppStorage.get<boolean>('AgentFocused') === true;
+}
+
 function requestPasteAccess(): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     permissionRequest = resolve;
@@ -126,7 +131,7 @@ export async function requestDictation(context: common.UIAbilityContext, mode: V
   try {
     if (current) { if (current.mode === mode) { await current.stop(); } return; }
     AppStorage.set('voiceMode', mode);
-    if (mode !== 'agent' && AppStorage.get<boolean>('TranslateFocused')) {
+    if (mode !== 'agent' && resultWindowFocused()) {
       await showOverlayFeedback('error', 'Focus the destination editor before starting.');
       return;
     }
@@ -275,6 +280,8 @@ class ListenSession {
     AppStorage.set('dictationSentBytes', 0);
     this.setPhase('connecting');
     try {
+      if (this.mode === 'agent') { await openAgent(this.context); }
+      if (!this.active) { return; }
       await showOverlayWindow();
       if (!this.active) { return; }
       this.ready = new Promise<void>((resolve, reject) => {
@@ -494,7 +501,7 @@ class ListenSession {
         if (text.length === 0) { break; }
         const previous = AppStorage.get<string>('dictationTranscript') ?? '';
         AppStorage.set('dictationTranscript', previous.length > 0 ? previous + '\n' + text : text);
-        this.insertion = insertTextToCurrentField(text, () => this.active && !AppStorage.get<boolean>('TranslateFocused'));
+        this.insertion = insertTextToCurrentField(text, () => this.active && !resultWindowFocused());
         try {
           await this.insertion;
           if (this.active) {

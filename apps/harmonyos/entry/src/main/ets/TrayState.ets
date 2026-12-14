@@ -19,8 +19,9 @@ export function trayMenus(): statusBarManager.StatusBarGroupMenu[] {
       { title: permissions ? 'Permissions · granted' : 'Permissions · action required', menuCode: 'permissions', menuAction: action }],
     [{ title: phase === 'recording' && mode === 'transcribe' ? 'Stop Transcribe · Alt+Space' : 'Transcribe · Alt+Space', menuCode: 'transcribe', menuAction: transcribe },
       { title: (phase === 'recording' && mode === 'translate' ? 'Stop ' : '') + 'Translate · Alt+Shift+Space', menuCode: 'translate', menuAction: transcribe },
-      { title: 'Agent · not available', menuCode: 'agent', menuAction: action }],
+      { title: (phase === 'recording' && mode === 'agent' ? 'Stop ' : '') + 'Agent · Ctrl+Alt+Space', menuCode: 'agent', menuAction: transcribe }],
     [{ title: 'Translate Window', menuCode: 'translations', menuAction: transcribe },
+      { title: 'Agent Window', menuCode: 'conversation', menuAction: transcribe },
       { title: 'Settings', menuCode: 'settings', menuAction: action }]
   ];
 }

@@ -10,6 +10,7 @@ import { hostRuntime } from '../HostRuntime';
 import { VoiceMode, initializeDictation, requestDictation, setDictationStateListener, shutdownDictation } from '../DictateSession';
 import { waitForOverlayWindow } from '../OverlayState';
 import { refreshTextInjectionAuthorization } from '../TextInsertion';
+import { openAgent } from './AgentAbility';
 import { openTranslate } from './TranslateAbility';
 import { trayState } from '../TrayState';
 
@@ -58,16 +59,20 @@ export default class EntryAbility extends UIAbility {
     statusBarManager.on('rightMenuClick', (event) => {
       const menuCode = event.data?.['menuCode'] as string | undefined;
       hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s tray menu clicked: %{public}s', BUILD_LABEL, String(menuCode));
+      if (menuCode === 'conversation') {
+        void openAgent(this.context).catch((error: Error) => hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s', String(error)));
+        return;
+      }
       if (menuCode === 'translations') {
         void openTranslate(this.context).catch((error: Error) => hilog.error(LOG_DOMAIN, LOG_TAG, '%{public}s', String(error)));
         return;
       }
-      if (menuCode === 'transcribe' || menuCode === 'translate') {
+      if (menuCode === 'transcribe' || menuCode === 'translate' || menuCode === 'agent') {
         void this.toggleRecording(menuCode);
         return;
       }
       AppStorage.set('clientTab', 4);
-      AppStorage.set('clientNotice', menuCode === 'agent' ? 'Agent is not available yet.' : '');
+      AppStorage.set('clientNotice', '');
       void this.showConfiguration('tray menu');
     });
     this.prepareOverlay();
@@ -185,7 +190,8 @@ export default class EntryAbility extends UIAbility {
       }
       const shortcuts: Shortcut[] = [
         this.shortcut('transcribe', 'Alt+Space', [KeyCode.KEYCODE_ALT_LEFT]),
-        this.shortcut('translate', 'Alt+Shift+Space', [KeyCode.KEYCODE_ALT_LEFT, KeyCode.KEYCODE_SHIFT_LEFT])
+        this.shortcut('translate', 'Alt+Shift+Space', [KeyCode.KEYCODE_ALT_LEFT, KeyCode.KEYCODE_SHIFT_LEFT]),
+        this.shortcut('agent', 'Ctrl+Alt+Space', [KeyCode.KEYCODE_CTRL_LEFT, KeyCode.KEYCODE_ALT_LEFT])
       ];
       const status: string[] = [];
       shortcuts.forEach((item: Shortcut) => {
