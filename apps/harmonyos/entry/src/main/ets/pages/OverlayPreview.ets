@@ -17,14 +17,10 @@ struct OverlayPreview {
         Row({ space: 10 }) {
           Image($r('app.media.app_icon')).width(24).height(24)
           Text(this.mode === 'agent' ? 'OpenVoice · Agent' : this.mode === 'translate' ? 'OpenVoice · Translate' : 'OpenVoice · Transcribe').fontSize(16).fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF')
-          Blank()
-          if (this.phase === 'draft' && !this.feedback) {
-            Button('Discard').fontSize(13).onClick(() => { void cancelDictation(); })
-            Button('Insert').fontSize(13).onClick(() => { void confirmDraft(); })
-          } else if (this.phase === 'recording' && this.feedback.length === 0) {
+            .fontColor('#FFFFFF').layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.phase === 'recording' && this.feedback.length === 0) {
             Button('Stop').fontSize(13).onClick(() => { void stopDictation(); })
-          } else {
+          } else if (this.phase !== 'draft') {
             Text(AppStorage.get<string>(this.mode + 'Shortcut') ?? '').fontSize(12).fontColor('#D7DCEC')
           }
         }.width('100%')
@@ -34,7 +30,13 @@ struct OverlayPreview {
           this.phase === 'recording' ? 'Listening' : this.phase === 'finishing' ? 'Finishing' : 'Connecting')
           .fontSize(13).fontColor(this.feedback === 'error' ? '#FFB4AB' : '#D7DCEC').width('100%')
         if (this.phase === 'draft' && !this.feedback) {
-          Text(this.draft).fontSize(15).fontColor('#FFFFFF').width('100%')
+          Scroll() {
+            Text(this.draft).fontSize(15).fontColor('#FFFFFF').width('100%')
+          }.width('100%').constraintSize({ maxHeight: 160 })
+          Row({ space: 10 }) {
+            Button('Discard').layoutWeight(1).fontSize(13).onClick(() => { void cancelDictation(); })
+            Button('Insert').layoutWeight(1).fontSize(13).onClick(() => { void confirmDraft(); })
+          }.width('100%')
         } else {
           Text(this.feedback.length > 0 ? this.text : this.partial.length > 0 ? this.partial :
           this.draft ? this.draft :
