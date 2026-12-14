@@ -64,6 +64,7 @@ function harness({ connectFails = false, authorized = true, autoReady = true, au
       injectCtrlV() { pasted.push(clipboard); return 0; }
     } },
     './AudioCapture': { audioCapture: {
+      async refreshPermission() { return true; },
       async start(_context, onPCM) { input = onPCM; values.set('audioCaptureState', 'recording'); },
       async stop() { input = undefined; values.set('audioCaptureState', 'idle'); }
     } },
@@ -301,10 +302,29 @@ function runtimeHarness() {
   assert.equal(offline.timers.size, 0);
   console.log('PASS fatal errors and unavailable Host release session and timers');
 
+  const consent = harness({ authorized: false });
+  const pending = consent.api.requestDictation({});
+  await flush();
+  assert.equal(consent.values.get('overlayFeedbackKind'), 'permission');
+  assert.equal(consent.sockets.length, 0);
+  consent.authorize(); consent.authorize();
+  await pending;
+  assert.equal(consent.sockets.length, 1);
+  await consent.api.cancelDictation();
+  const stale = harness({ authorized: false });
+  const waiting = stale.api.requestDictation({});
+  await flush();
+  await stale.api.shutdownDictation();
+  stale.authorize(); await waiting;
+  assert.equal(stale.sockets.length, 0);
+  assert.equal(stale.visible(), false);
+  console.log('PASS authorization resumes once and shutdown discards late approval');
+
   const denied = harness({ authorized: false });
   denied.insertion.requestTextInjectionAuthorization();
   assert.equal(denied.values.get('inputInjectionStatus'), 'requesting');
   denied.authorize();
+  assert.equal(denied.sockets.length, 0);
   assert.equal(denied.values.get('inputInjectionStatus'), 'granted');
   denied.insertion.requestTextInjectionAuthorization();
   assert.equal(denied.authorizationRequests(), 1, 'an authorized app does not request again');

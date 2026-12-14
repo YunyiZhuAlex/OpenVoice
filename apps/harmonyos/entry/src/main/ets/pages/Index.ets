@@ -69,6 +69,8 @@ struct Index {
         HostRuntimePanel()
         Divider()
         this.section('Permissions', 'Microphone: ' + this.microphone)
+        Text('Microphone access lets OpenVoice capture your voice for local speech recognition.').fontSize(13)
+        Text('Input injection pastes transcribed text into the active app using Ctrl+V and replaces the clipboard. OpenVoice does not capture or record your screen.').fontSize(13)
         Row({ space: 12 }) {
           Button('Microphone access').onClick(() => { void this.microphoneAccess(); })
           Button('Input injection access').onClick(() => { this.injectionAccess(); })

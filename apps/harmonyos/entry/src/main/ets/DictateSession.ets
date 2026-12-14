@@ -4,7 +4,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { audioCapture } from './AudioCapture';
 import { BUILD_LABEL, LOG_DOMAIN, LOG_TAG } from './BuildInfo';
 import { clearOverlayFeedback, hasOverlayFeedback, hideOverlayWindow, refreshOverlayInteraction,
-  showOverlayFeedback, showOverlayWindow } from './OverlayState';
+  showOverlayFeedback, showOverlayWindow, showPermissionHint } from './OverlayState';
 import { hasTextInjectionAuthorization, insertTextToCurrentField, requestTextInjectionAuthorization } from './TextInsertion';
 import { hostRuntime } from './HostRuntime';
 
@@ -56,6 +56,21 @@ interface ListenStart {
 let current: ListenSession | undefined;
 let sequence: number = 0;
 let requesting: boolean = false;
+let permissionRequest: ((granted: boolean) => void) | undefined;
+let cancelled: boolean = false;
+
+function requestPasteAccess(): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    permissionRequest = resolve;
+    const result = requestTextInjectionAuthorization(() => {
+      stateListener?.();
+      if (AppStorage.get<string>('inputInjectionStatus') !== 'requesting') {
+        resolve(hasTextInjectionAuthorization());
+      }
+    });
+    if (result !== 0) { resolve(false); }
+  });
+}
 let exiting: boolean = false;
 let stateListener: (() => void) | undefined;
 
@@ -65,6 +80,7 @@ export function setDictationStateListener(listener: (() => void) | undefined): v
 export async function requestDictation(context: common.UIAbilityContext): Promise<void> {
   if (requesting || exiting) { return; }
   requesting = true;
+  cancelled = false;
   try {
     if (current) { await current.stop(); return; }
     if (!hostRuntime.isReady) {
@@ -75,24 +91,46 @@ export async function requestDictation(context: common.UIAbilityContext): Promis
       return;
     }
     const granted = await audioCapture.refreshPermission(context);
-    if (exiting) { return; }
-    if (!granted || !hasTextInjectionAuthorization()) {
-      const allowed = granted || await audioCapture.requestPermission(context);
-      if (exiting) { return; }
+    if (exiting || cancelled) { return; }
+    if (!granted) {
+      await showPermissionHint('Allow microphone access to transcribe your speech locally on this PC.');
+      if (exiting || cancelled) { return; }
+      const allowed = await audioCapture.requestPermission(context);
+      stateListener?.();
+      if (exiting || cancelled) { return; }
       if (!allowed) {
         await showOverlayFeedback('error', 'Microphone access required. Check Settings > Permissions.');
-      } else if (!hasTextInjectionAuthorization()) {
-        const result = requestTextInjectionAuthorization(stateListener);
-        if (result !== 0) {
-          await showOverlayFeedback('error', 'Input injection request failed. Check Settings > Permissions.');
-        }
+        return;
       }
-      stateListener?.();
+    }
+    if (!hasTextInjectionAuthorization()) {
+      if (AppStorage.get<string>('inputInjectionStatus') === 'requesting') {
+        await showOverlayFeedback('error', 'Finish authorization, then press Alt+Space.');
+        return;
+      }
+      await showPermissionHint('Allow Ctrl+V to paste speech into your active app. This replaces the clipboard. OpenVoice does not capture or record your screen.');
+      if (exiting || cancelled) { return; }
+      const allowed = await requestPasteAccess();
+      if (exiting || cancelled) { return; }
+      if (!allowed) {
+        await showOverlayFeedback('error', 'Text insertion requires authorization. Check Settings > Permissions.');
+        return;
+      }
+    }
+    if (!hostRuntime.isReady) {
+      await showOverlayFeedback('error', 'Local Host is not ready. Press Alt+Space when ready.');
       return;
     }
     AppStorage.set('clientNotice', '');
     await toggleDictation(context);
-  } finally { requesting = false; }
+  } finally {
+    permissionRequest = undefined;
+    requesting = false;
+    if (AppStorage.get<string>('overlayFeedbackKind') === 'permission') {
+      clearOverlayFeedback();
+      await hideOverlayWindow();
+    }
+  }
 }
 
 export async function shutdownDictation(): Promise<void> {
@@ -131,6 +169,8 @@ export async function toggleDictation(context: common.UIAbilityContext): Promise
 }
 
 export async function cancelDictation(): Promise<void> {
+  cancelled = true;
+  permissionRequest?.(false);
   if (current) { await current.end('idle', 'Cancelled'); }
   else if (hasOverlayFeedback()) { clearOverlayFeedback(); await hideOverlayWindow(); }
 }

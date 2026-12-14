@@ -48,6 +48,13 @@ export async function refreshOverlayInteraction(): Promise<void> {
     (AppStorage.get<string>('overlayFeedbackKind') ?? '') === '');
 }
 
+export async function showPermissionHint(text: string): Promise<void> {
+  clearOverlayFeedback();
+  AppStorage.set('overlayFeedbackKind', 'permission');
+  AppStorage.set('overlayFeedbackText', text);
+  await showOverlayWindow();
+}
+
 export async function showOverlayFeedback(kind: string, text: string): Promise<void> {
   clearOverlayFeedback();
   AppStorage.set('overlayFeedbackKind', kind);

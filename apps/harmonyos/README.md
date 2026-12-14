@@ -24,7 +24,8 @@ Future tray modes open an unavailable notice; they never start a session.
 1. Launch OpenVoice. The Local CPU Host starts automatically; wait for Ready.
 2. Use Transcribe or the hotkey to request missing microphone and input
    injection access through system prompts. The client requests access directly
-   without opening Settings. Then refocus your editor and invoke Transcribe again.
+   without opening Settings. A transcription request continues once both grants succeed.
+   Manual permission buttons never start recording.
    Settings > Permissions retains manual buttons and live status; foregrounding
    Settings rechecks access. A denied microphone can also be enabled in system
    Settings. Injection results arrive through the native authorization callback;
