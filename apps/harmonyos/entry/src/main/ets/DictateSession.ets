@@ -300,6 +300,7 @@ class ListenSession {
   private timer: number = -1;
   private connectionTimer: number = -1;
   private silenceTimer: number = -1;
+  private previewSegment: number = 0;
   private speechActive: boolean = false;
   private ready: Promise<void> = Promise.resolve();
   private readyResolve: (() => void) | undefined;
@@ -485,6 +486,8 @@ class ListenSession {
     if (!this.active) { return; }
     if (this.mode === 'agent' && AppStorage.get<boolean>('resetPending') &&
       ['delta', 'transcript', 'final'].includes(event.type)) { return; }
+    // Final recognition can arrive after a newer segment has already produced a preview.
+    const currentPreview = event.utterance === undefined || event.utterance >= this.previewSegment;
     switch (event.type) {
       case 'reset':
         AppStorage.set('resetPending', false);
@@ -503,16 +506,25 @@ class ListenSession {
         this.readyReject = undefined;
         break;
       case 'partial':
-        if (this.phase === 'recording') { AppStorage.set('dictationPartial', event.text ?? ''); }
+        if (currentPreview && this.phase === 'recording' && event.text?.trim()) {
+          this.previewSegment = event.utterance ?? this.previewSegment;
+          AppStorage.set('dictationPartial', event.text);
+        }
         break;
       case 'transcript':
         if (this.mode === 'agent') { AppStorage.set('question', event.raw ?? ''); }
-        AppStorage.set('dictationPartial', event.raw ?? '');
+        if (currentPreview && event.raw?.trim()) {
+          this.previewSegment = event.utterance ?? this.previewSegment;
+          AppStorage.set('dictationPartial', event.raw);
+        }
         break;
       case 'speech_end':
+        this.speechActive = false;
+        this.waitForSpeech();
+        break;
       case 'speech_dropped':
         this.speechActive = false;
-        AppStorage.set('dictationPartial', '');
+        if (currentPreview) { AppStorage.set('dictationPartial', ''); }
         this.waitForSpeech();
         break;
       case 'final': {
@@ -524,12 +536,15 @@ class ListenSession {
         this.requests.add(result.request_id);
         this.utterances.add(event.utterance);
         const text = result.text.trim();
+        const translationFailed = this.mode === 'translate' && (result.warnings?.includes('translate_failed') || !text);
+        if (currentPreview && (this.mode === 'agent' || this.confirming || translationFailed || !text)) {
+          AppStorage.set('dictationPartial', '');
+        }
         if (this.mode === 'agent') {
           const question = result.raw?.trim() ?? '';
           const answer = result.warnings?.includes('respond_failed') ? '' : text;
           AppStorage.set('question', '');
           AppStorage.set('answerPreview', '');
-          AppStorage.set('dictationPartial', '');
           if (question) {
             const rows = AppStorage.get<Answer[]>('answers') ?? [];
             const row: Answer = { id: result.request_id, question, answer };
@@ -540,13 +555,12 @@ class ListenSession {
         }
         if (this.mode === 'translate') {
           const source = result.raw?.trim() ?? '';
-          const failed = result.warnings?.includes('translate_failed') || !text;
           if (source) {
             const rows = AppStorage.get<Translation[]>('translations') ?? [];
-            const row: Translation = { id: result.request_id, source, text: failed ? '' : text, language: this.language };
+            const row: Translation = { id: result.request_id, source, text: translationFailed ? '' : text, language: this.language };
             AppStorage.set('translations', rows.concat(row).slice(-200));
           }
-          if (failed) {
+          if (translationFailed) {
             if (source) { await showOverlayFeedback('error', 'Translation failed. Nothing pasted: ' + source); }
             break;
           }
@@ -556,13 +570,13 @@ class ListenSession {
         AppStorage.set('dictationTranscript', previous.length > 0 ? previous + '\n' + text : text);
         if (this.confirming) {
           AppStorage.set('draftText', joined(AppStorage.get<string>('draftText') ?? '', text));
-          AppStorage.set('dictationPartial', '');
           break;
         }
         this.insertion = insertTextToCurrentField(text, () => this.active && !resultWindowFocused());
         try {
           await this.insertion;
           if (this.active) {
+            if (currentPreview) { AppStorage.set('dictationPartial', ''); }
             this.log('inserted utterance=' + event.utterance.toString() + ' chars=' + text.length);
             await showOverlayFeedback('result', text);
           }
@@ -572,6 +586,7 @@ class ListenSession {
         break;
       }
       case 'error':
+        if (currentPreview) { AppStorage.set('dictationPartial', ''); }
         if (this.mode === 'agent') {
           AppStorage.set('answerPreview', '');
           AppStorage.set('question', '');

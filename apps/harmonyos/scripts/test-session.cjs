@@ -161,6 +161,33 @@ function runtimeHarness() {
 (async () => {
   {
     const h = harness();
+    await h.api.requestDictation({}); await flush();
+    const s = h.sockets[0];
+    const preview = () => h.values.get('dictationPartial');
+    s.event({type:'partial', utterance:1, text:'上海'});
+    s.event({type:'partial', utterance:1, text:' '});
+    s.event({type:'speech_end', utterance:1}); await flush();
+    assert.equal(preview(), '上海');
+    s.event({type:'speech_start', utterance:2});
+    s.event({type:'partial', utterance:2, text:'明天'});
+    s.event({type:'transcript', utterance:1, raw:'去上海'});
+    s.event(final(1, '去上海。')); await flush();
+    assert.equal(preview(), '明天');
+    s.event({type:'speech_end', utterance:2});
+    s.event({type:'transcript', utterance:2, raw:'明天回家'}); await flush();
+    assert.equal(preview(), '明天回家');
+    s.event(final(2, '明天回家。')); await flush();
+    await h.expire(2000);
+    assert.equal(preview(), '');
+    assert.deepEqual(h.pasted, ['去上海。', '明天回家。']);
+    s.event({type:'partial', utterance:3, text:'noise'});
+    s.event({type:'speech_dropped', utterance:3}); await flush();
+    assert.equal(preview(), '');
+    await h.api.cancelDictation();
+    console.log('PASS preview continuity, overlapping segments, feedback expiry and dropped speech');
+  }
+  {
+    const h = harness();
     h.values.set('insertMode', 'afterConfirm');
     await h.api.requestDictation({}); await flush();
     const s = h.sockets[0];
