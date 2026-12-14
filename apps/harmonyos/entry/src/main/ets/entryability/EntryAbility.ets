@@ -57,6 +57,8 @@ export default class EntryAbility extends UIAbility {
       const menuCode = event.data?.['menuCode'] as string | undefined;
       hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s tray menu clicked: %{public}s', BUILD_LABEL, String(menuCode));
       if (menuCode === 'transcribe') { void this.toggleRecording(); return; }
+      if (menuCode !== 'host' && menuCode !== 'permissions' && menuCode !== 'settings' &&
+        menuCode !== 'translate' && menuCode !== 'agent') { return; }
       AppStorage.set('clientTab', 4);
       AppStorage.set('clientNotice', menuCode === 'translate' || menuCode === 'agent' ?
         'Translate and Agent are not available in this release.' : '');
@@ -67,7 +69,9 @@ export default class EntryAbility extends UIAbility {
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, '%{public}s EntryAbility onNewWant', BUILD_LABEL);
-    this.showConfiguration('application launch');
+    if (want.parameters?.['openConfiguration'] === true) {
+      void this.showConfiguration('application launch');
+    }
   }
 
   onDestroy(): void {

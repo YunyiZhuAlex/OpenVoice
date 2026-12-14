@@ -8,7 +8,8 @@ import { trayMenus, trayState } from '../TrayState';
 const ENTRY_WANT: Want = {
   bundleName: 'dev.openvoice.pc',
   moduleName: 'entry',
-  abilityName: 'EntryAbility'
+  abilityName: 'EntryAbility',
+  parameters: { openConfiguration: true }
 };
 
 export default class BootstrapAbility extends UIAbility {

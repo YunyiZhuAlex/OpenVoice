@@ -76,27 +76,21 @@ export async function requestDictation(context: common.UIAbilityContext): Promis
     }
     const granted = await audioCapture.refreshPermission(context);
     if (exiting) { return; }
-    if (!granted) {
-      AppStorage.setOrCreate('clientTab', 4);
-      await context.showAbility();
-      const allowed = await audioCapture.requestPermission(context);
+    if (!granted || !hasTextInjectionAuthorization()) {
+      const allowed = granted || await audioCapture.requestPermission(context);
       if (exiting) { return; }
-      if (allowed && !hasTextInjectionAuthorization()) { requestTextInjectionAuthorization(stateListener); }
-      AppStorage.setOrCreate('clientNotice', allowed ?
-        'Complete input injection authorization, then focus your editor and press Alt+Space.' :
-        'Microphone access is required. You can retry from Permissions or enable access in system Settings.');
+      if (!allowed) {
+        await showOverlayFeedback('error', 'Microphone access required. Check Settings > Permissions.');
+      } else if (!hasTextInjectionAuthorization()) {
+        const result = requestTextInjectionAuthorization(stateListener);
+        if (result !== 0) {
+          await showOverlayFeedback('error', 'Input injection request failed. Check Settings > Permissions.');
+        }
+      }
       stateListener?.();
       return;
     }
-    if (!hasTextInjectionAuthorization()) {
-      AppStorage.setOrCreate('clientTab', 4);
-      await context.showAbility();
-      if (exiting) { return; }
-      requestTextInjectionAuthorization(stateListener);
-      AppStorage.setOrCreate('clientNotice', 'Approve input injection, then focus your editor and press Alt+Space.');
-      stateListener?.();
-      return;
-    }
+    AppStorage.set('clientNotice', '');
     await toggleDictation(context);
   } finally { requesting = false; }
 }
